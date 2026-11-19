@@ -313,7 +313,7 @@ def test_execution_and_comparison_contracts() -> None:
 def test_package_metadata_license_and_version() -> None:
     """Verify installed package metadata exposes Apache-2.0 and LICENSE/NOTICE files."""
     meta = importlib_metadata.metadata("quantdiff")
-    assert meta["Version"] == __version__ == "0.0.1"
+    assert meta["Version"] == __version__
     assert meta["License-Expression"] == "Apache-2.0"
     license_files = meta.get_all("License-File") or []
     assert "LICENSE" in license_files

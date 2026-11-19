@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quantdiff"
-version = "0.0.1"
+version = "0.0.2"
 description = "Pytest for Local AI — fast regression testing and quantization diffing CLI"
 readme = "README.md"
 license = "Apache-2.0"
@@ -36,6 +36,7 @@ packages = ["src/quantdiff"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py311"
