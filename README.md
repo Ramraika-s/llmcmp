@@ -1,14 +1,44 @@
 # quantdiff
 
-**Pytest for Local AI** — a fast regression-testing and quantization-diffing CLI (`quantdiff` / `qd`) for local LLMs.
+**Pytest for Local AI** — fast regression testing and quantization diffing CLI (`quantdiff` / `qd`) for local LLMs.
 
-## Overview
+## Quickstart (`v0.1.0`)
 
-`quantdiff` helps you catch behavioral regressions, schema drift, tool-calling breakage, and throughput/latency changes across model versions, quantizations, and local inference backends (`openai`, `llamacpp`, `ollama`).
+Install with [`uv`](https://docs.astral.sh/uv/) or `pip`:
+
+```bash
+uv tool install quantdiff
+# or
+pip install quantdiff
+```
+
+Scaffold a starter suite (`eval.yaml` + `schemas.py`):
+
+```bash
+qd init
+```
+
+Run an evaluation suite against a single local model:
+
+```bash
+qd run ollama:llama3.2:3b
+```
+
+Compare a baseline model against a quantized candidate and export a Markdown diff:
+
+```bash
+qd compare ollama:llama3.2:3b-q8_0 ollama:llama3.2:3b-q4_K_M --out diff.md
+```
+
+## Supported Backends & Assertions
+
+- **Backends:** `ollama` (`/api/chat` NDJSON + `load_duration`), `llamacpp` (SSE + native `timings`), `openai` (OpenAI-compatible SSE `/v1/chat/completions`)
+- **Assertions (`v0.1.0`):** `json_schema` (with Pydantic `schemas.py:Model` validation), `performance` (`min_tps`, `max_ttft_ms`, `max_total_ms`), `contains`, `not_contains`, `regex`
+- **Exit Codes:** `0` pass, `1` assertion failure or regression, `2` config/target/schema error
 
 ## Development
 
-Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/):
+Requires Python 3.11+ and `uv`:
 
 ```bash
 uv sync
