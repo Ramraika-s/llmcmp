@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any, cast
+
 import pytest
 from pydantic import BaseModel
 
@@ -23,7 +26,6 @@ from quantdiff.models import (
     RegexAssertion,
     RunResult,
     RunTimings,
-    ToolCallAssertion,
 )
 
 
@@ -33,9 +35,17 @@ class _InvoiceModel(BaseModel):
 
 
 def test_builtin_assertions_registered_and_duplicate_rejected() -> None:
-    """Built-in Phase 3 assertions auto-register on import and reject duplicates."""
+    """All 7 built-in assertions auto-register on import and reject duplicates."""
     registered = get_registered_assertions()
-    assert set(registered) >= {"contains", "json_schema", "not_contains", "performance", "regex"}
+    assert set(registered) >= {
+        "contains",
+        "json_schema",
+        "llm_judge",
+        "not_contains",
+        "performance",
+        "regex",
+        "tool_call",
+    }
 
     with pytest.raises(ValueError, match="already registered"):
 
@@ -45,21 +55,22 @@ def test_builtin_assertions_registered_and_duplicate_rejected() -> None:
 
 
 async def test_unknown_assertion_raises_unknown_assertion_error() -> None:
-    """Unregistered assertion type (e.g. tool_call in Phase 3) raises UnknownAssertionError."""
-    spec = ToolCallAssertion(name="get_weather")
+    """Unregistered assertion type raises UnknownAssertionError."""
+    spec = cast(Any, SimpleNamespace(type="nonexistent_assertion"))
     result = RunResult(content="ok")
 
-    with pytest.raises(UnknownAssertionError, match="tool_call"):
+    with pytest.raises(UnknownAssertionError, match="nonexistent_assertion"):
         await evaluate_assertion(spec, result)
 
 
 async def test_custom_async_handler_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     """Registry supports async assertion handlers cleanly."""
-    monkeypatch.delitem(assertions_base._REGISTRY, "tool_call", raising=False)
+    custom_type = "_test_async_custom"
+    monkeypatch.delitem(assertions_base._REGISTRY, custom_type, raising=False)
 
-    @register_assertion("tool_call")
-    async def _async_tool_handler(
-        spec: ToolCallAssertion,
+    @register_assertion(custom_type)
+    async def _async_custom_handler(
+        spec: Any,
         result: RunResult,
         ctx: AssertionContext,
     ) -> AssertionOutcome:
@@ -67,11 +78,12 @@ async def test_custom_async_handler_dispatch(monkeypatch: pytest.MonkeyPatch) ->
         return AssertionOutcome(assertion_type=spec.type, passed=True, message="async ok")
 
     try:
-        outcome = await evaluate_assertion(ToolCallAssertion(name="ping"), RunResult(content=""))
+        spec = cast(Any, SimpleNamespace(type=custom_type))
+        outcome = await evaluate_assertion(spec, RunResult(content=""))
         assert outcome.passed is True
         assert outcome.message == "async ok"
     finally:
-        assertions_base._REGISTRY.pop("tool_call", None)
+        assertions_base._REGISTRY.pop(custom_type, None)
 
 
 async def test_inference_error_short_circuits_evaluation() -> None:

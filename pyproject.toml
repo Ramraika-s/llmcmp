@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quantdiff"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pytest for Local AI — fast regression testing and quantization diffing CLI"
 readme = "README.md"
 license = "Apache-2.0"

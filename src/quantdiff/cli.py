@@ -16,6 +16,7 @@ from quantdiff.diff import compare_reports
 from quantdiff.loader import (
     ConfigLoadError,
     load_suite,
+    resolve_judge_target,
     resolve_suite_schemas,
     resolve_target,
 )
@@ -28,7 +29,7 @@ from quantdiff.report import (
     render_suite_report,
     write_report_file,
 )
-from quantdiff.runner import run_comparison, run_suite
+from quantdiff.runner import run_comparison, run_suite, suite_requires_judge
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -165,6 +166,10 @@ def run(
         bool,
         typer.Option("--no-warmup", help="Skip 1-token warmup request before timed cases."),
     ] = False,
+    judge: Annotated[
+        str | None,
+        typer.Option("--judge", "-j", help="Judge target override (YAML alias or backend:model)."),
+    ] = None,
     out: Annotated[
         Path | None,
         typer.Option("--out", "-o", help="Write Markdown report (or JSON if .json extension)."),
@@ -175,10 +180,20 @@ def run(
     try:
         loaded_suite = load_suite(suite)
         resolved_target = resolve_target(target, suite=loaded_suite)
+        resolved_judge = resolve_judge_target(loaded_suite, cli_override=judge)
         schemas = resolve_suite_schemas(loaded_suite, suite)
     except ConfigLoadError as exc:
         err.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(EXIT_ERROR) from exc
+
+    if suite_requires_judge(loaded_suite) and resolved_judge is None:
+        err.print(
+            "[red]Error:[/red] Suite contains `llm_judge` assertions, but no judge target is "
+            "configured. Set `judge:` in eval.yaml or pass `--judge <backend:model>`."
+        )
+        raise typer.Exit(EXIT_ERROR)
+
+    judge_temp = loaded_suite.judge.temperature if loaded_suite.judge is not None else 0.0
 
     with Progress(
         SpinnerColumn(),
@@ -211,6 +226,8 @@ def run(
                     runs_per_case=runs,
                     concurrency=concurrency,
                     warmup=not no_warmup,
+                    judge_target=resolved_judge,
+                    judge_temperature=judge_temp,
                     on_case_complete=_on_case,
                 )
             )
@@ -258,6 +275,10 @@ def compare(
         bool,
         typer.Option("--no-warmup", help="Skip 1-token warmup request before timed cases."),
     ] = False,
+    judge: Annotated[
+        str | None,
+        typer.Option("--judge", "-j", help="Judge target override (YAML alias or backend:model)."),
+    ] = None,
     out: Annotated[
         Path | None,
         typer.Option("--out", "-o", help="Write Markdown diff (or JSON if .json extension)."),
@@ -276,10 +297,20 @@ def compare(
         loaded_suite = load_suite(suite)
         baseline_target = resolve_target(baseline, suite=loaded_suite)
         candidate_target = resolve_target(candidate, suite=loaded_suite)
+        resolved_judge = resolve_judge_target(loaded_suite, cli_override=judge)
         schemas = resolve_suite_schemas(loaded_suite, suite)
     except ConfigLoadError as exc:
         err.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(EXIT_ERROR) from exc
+
+    if suite_requires_judge(loaded_suite) and resolved_judge is None:
+        err.print(
+            "[red]Error:[/red] Suite contains `llm_judge` assertions, but no judge target is "
+            "configured. Set `judge:` in eval.yaml or pass `--judge <backend:model>`."
+        )
+        raise typer.Exit(EXIT_ERROR)
+
+    judge_temp = loaded_suite.judge.temperature if loaded_suite.judge is not None else 0.0
 
     total_cases = len(loaded_suite.cases)
     with Progress(
@@ -319,6 +350,8 @@ def compare(
                     runs_per_case=runs,
                     concurrency=concurrency,
                     warmup=not no_warmup,
+                    judge_target=resolved_judge,
+                    judge_temperature=judge_temp,
                     on_case_complete=_on_case,
                 )
             )

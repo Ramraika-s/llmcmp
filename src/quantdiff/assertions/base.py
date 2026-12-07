@@ -5,11 +5,14 @@ from __future__ import annotations
 import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from quantdiff.models import AssertionOutcome, AssertionSpec, RunResult, TestCase
+from quantdiff.models import AssertionOutcome, AssertionSpec, ModelTarget, RunResult, TestCase
+
+if TYPE_CHECKING:
+    from quantdiff.backends.base import InferenceBackend
 
 
 class UnknownAssertionError(LookupError):
@@ -22,6 +25,9 @@ class AssertionContext:
 
     case: TestCase | None = None
     schemas: Mapping[str, type[BaseModel]] = field(default_factory=dict)
+    judge_target: ModelTarget | None = None
+    judge_backend: InferenceBackend | None = None
+    judge_temperature: float = 0.0
 
 
 AssertionHandler = Callable[
