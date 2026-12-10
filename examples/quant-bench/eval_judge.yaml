@@ -1,0 +1,44 @@
+suite: quant-bench-judge
+defaults:
+  temperature: 0.0
+  max_tokens: 512
+
+judge:
+  target: "ollama:llama3.1:8b"
+  temperature: 0.0
+
+cases:
+  - id: judge-01
+    prompt: "Explain why 4-bit quantization can degrade JSON reliability on small language models in 2-3 clear sentences."
+    assertions:
+      - type: llm_judge
+        rubric: "Clearly and accurately explains precision loss affecting token probabilities and structured syntax in 2-3 sentences."
+        min_score: 0.8
+
+  - id: judge-02
+    prompt: "Find the bug in this Python snippet and explain the fix concisely: `def avg(nums): return sum(nums) / len(nums)`."
+    assertions:
+      - type: llm_judge
+        rubric: "Correctly identifies ZeroDivisionError when nums is empty and proposes a clean guard or default."
+        min_score: 0.8
+
+  - id: judge-03
+    prompt: "Summarize in one sentence: HTTP 429 means the client sent too many requests in a given time window; clients should respect Retry-After headers and use exponential backoff."
+    assertions:
+      - type: llm_judge
+        rubric: "Accurate one-sentence summary capturing HTTP 429 rate limiting and backoff/Retry-After."
+        min_score: 0.8
+
+  - id: judge-04
+    prompt: "What happens if you divide by zero in IEEE-754 floating point vs Python int division?"
+    assertions:
+      - type: llm_judge
+        rubric: "Distinguishes IEEE-754 infinity/NaN from Python raising ZeroDivisionError."
+        min_score: 0.8
+
+  - id: judge-05
+    prompt: "Write a polite, concise 2-sentence status update saying the database migration finished with zero downtime."
+    assertions:
+      - type: llm_judge
+        rubric: "Polite, concise 2-sentence status update confirming zero-downtime database migration completion."
+        min_score: 0.8

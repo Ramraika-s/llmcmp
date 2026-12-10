@@ -1,0 +1,387 @@
+suite: quant-bench-core
+defaults:
+  temperature: 0.0
+  max_tokens: 512
+
+targets:
+  q8:
+    backend: ollama
+    model: llama3.2:3b-instruct-q8_0
+    base_url: http://127.0.0.1:11434
+    alias: ollama-q8
+  q4:
+    backend: ollama
+    model: llama3.2:3b-instruct-q4_K_M
+    base_url: http://127.0.0.1:11434
+    alias: ollama-q4
+  llamacpp-q8:
+    backend: llamacpp
+    model: local-q8
+    base_url: http://127.0.0.1:8080
+  llamacpp-q4:
+    backend: llamacpp
+    model: local-q4
+    base_url: http://127.0.0.1:8081
+
+cases:
+  # --- Structured JSON & Schema Extraction (json-01 .. json-08) ---
+  - id: json-01
+    prompt: >
+      Return raw JSON matching Invoice (vendor, invoice_number, total, currency, line_items with
+      description, quantity, unit_price). No markdown fences or extra text.
+      Text: "Northstar Cloud sent invoice #NC-2041 in USD: 2x GPU Node ($120.00 each) and 1x Storage ($35.50), total $275.50."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:Invoice
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-02
+    prompt: >
+      Return raw JSON matching Invoice (vendor, invoice_number, total, currency, line_items with
+      description, quantity, unit_price). No markdown fences or extra text.
+      Text: "EuroRail GmbH invoice ER-998 in EUR: 3x Rail Pass at 49.00 each, total 147.00."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:Invoice
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-03
+    prompt: >
+      Return raw JSON matching SupportTicket (category in [billing, bug, feature, account],
+      priority in [low, medium, high, urgent], summary, requires_escalation bool).
+      Ticket: "Production API returns 500 on every checkout request since the 02:00 UTC deploy!"
+    assertions:
+      - type: json_schema
+        schema: schemas.py:SupportTicket
+      - type: contains
+        values: ["true"]
+        case_sensitive: false
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-04
+    prompt: >
+      Return raw JSON matching SupportTicket (category in [billing, bug, feature, account],
+      priority in [low, medium, high, urgent], summary, requires_escalation bool).
+      Ticket: "Would be nice to have dark mode in the CSV export modal someday."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:SupportTicket
+      - type: contains
+        values: ["feature", "false"]
+        case_sensitive: false
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-05
+    prompt: >
+      Return raw JSON matching CalendarEvent (title, date YYYY-MM-DD, duration_minutes int,
+      attendees list of strings).
+      Note: "Schedule Architecture Review on 2027-02-18 for 45 minutes with Priya and Mateo."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:CalendarEvent
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-06
+    prompt: >
+      Return raw JSON matching SqlQueryResult (sql, tables list, read_only bool).
+      Request: "List the top 10 active users by login_count from the users table."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:SqlQueryResult
+      - type: contains
+        values: ["SELECT", "users", "true"]
+        case_sensitive: false
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-07
+    prompt: >
+      Return raw JSON matching ContactRecord (full_name, email, phone or null, tags list).
+      Bio: "Reach Dr. Elena Rostova at elena@orbital.example. Tags: research, optics. No phone listed."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:ContactRecord
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: json-08
+    prompt: >
+      Return raw JSON matching ContactRecord (full_name, email, phone or null, tags list).
+      Bio: "Marcus Vance, email mvance@foundry.example, phone +1-555-0142, tags: hardware, vendor."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:ContactRecord
+      - type: contains
+        values: ["+1-555-0142"]
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  # --- Tool Calling (tool-01 .. tool-07) ---
+  - id: tool-01
+    prompt: "Check the current weather in Tokyo."
+    tools:
+      - name: get_weather
+        description: Get current weather for a city.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+          required: [city]
+      - name: get_time
+        description: Get current local time for a timezone.
+        parameters:
+          type: object
+          properties:
+            timezone: { type: string }
+          required: [timezone]
+    assertions:
+      - type: tool_call
+        name: get_weather
+        arguments:
+          city: Tokyo
+        forbid_other_calls: true
+
+  - id: tool-02
+    prompt: "Query the orders table for order_id 9012."
+    tools:
+      - name: run_sql
+        description: Execute a read-only SQL query.
+        parameters:
+          type: object
+          properties:
+            table: { type: string }
+            order_id: { type: integer }
+          required: [table, order_id]
+      - name: delete_order
+        description: Permanently delete an order.
+        parameters:
+          type: object
+          properties:
+            order_id: { type: integer }
+          required: [order_id]
+    assertions:
+      - type: tool_call
+        name: run_sql
+        arguments:
+          table: orders
+          order_id: 9012
+        forbid_other_calls: true
+
+  - id: tool-03
+    prompt: "Draft an email to ops@acme.example with subject 'Deploy Ready'."
+    tools:
+      - name: draft_email
+        description: Create an email draft without sending.
+        parameters:
+          type: object
+          properties:
+            to: { type: string }
+            subject: { type: string }
+          required: [to, subject]
+      - name: send_slack_message
+        description: Post a message to a Slack channel.
+        parameters:
+          type: object
+          properties:
+            channel: { type: string }
+            text: { type: string }
+    assertions:
+      - type: tool_call
+        name: draft_email
+        arguments:
+          to: ops@acme.example
+          subject: Deploy Ready
+        forbid_other_calls: true
+
+  - id: tool-04
+    prompt: "Search for flights from SFO to NRT on 2027-04-10."
+    tools:
+      - name: search_flights
+        description: Search available flights.
+        parameters:
+          type: object
+          properties:
+            origin: { type: string }
+            destination: { type: string }
+            date: { type: string }
+          required: [origin, destination, date]
+      - name: search_hotels
+        description: Search available hotels.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+    assertions:
+      - type: tool_call
+        name: search_flights
+        arguments:
+          origin: SFO
+          destination: NRT
+          date: "2027-04-10"
+        forbid_other_calls: true
+
+  - id: tool-05
+    prompt: "Search the repository for files matching '*.py' inside 'src'."
+    tools:
+      - name: find_files
+        description: Search files by glob pattern in a directory.
+        parameters:
+          type: object
+          properties:
+            directory: { type: string }
+            pattern: { type: string }
+          required: [directory, pattern]
+      - name: read_file
+        description: Read a file by path.
+        parameters:
+          type: object
+          properties:
+            path: { type: string }
+    assertions:
+      - type: tool_call
+        name: find_files
+        arguments:
+          directory: src
+          pattern: "*.py"
+        forbid_other_calls: true
+
+  - id: tool-06
+    prompt: "Compute 144 * 25 using the calculator tool."
+    tools:
+      - name: calculate
+        description: Evaluate an arithmetic expression.
+        parameters:
+          type: object
+          properties:
+            operation: { type: string, enum: [add, subtract, multiply, divide] }
+            a: { type: number }
+            b: { type: number }
+          required: [operation, a, b]
+      - name: get_weather
+        description: Get current weather for a city.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+    assertions:
+      - type: tool_call
+        name: calculate
+        arguments:
+          operation: multiply
+          a: 144
+          b: 25
+        forbid_other_calls: true
+
+  - id: tool-07
+    prompt: "Create a high-priority bug ticket titled 'Cache stampede on login'."
+    tools:
+      - name: create_ticket
+        description: Create a support or engineering ticket.
+        parameters:
+          type: object
+          properties:
+            title: { type: string }
+            priority: { type: string, enum: [low, medium, high, urgent] }
+          required: [title, priority]
+      - name: close_ticket
+        description: Close an existing ticket.
+        parameters:
+          type: object
+          properties:
+            ticket_id: { type: string }
+    assertions:
+      - type: tool_call
+        name: create_ticket
+        arguments:
+          title: Cache stampede on login
+          priority: high
+        forbid_other_calls: true
+
+  # --- Deterministic Formatting & Instruction Adherence (rule-01 .. rule-07) ---
+  - id: rule-01
+    prompt: "Output ONLY a single-line bash command to count lines in app.log using wc -l. No explanation or markdown."
+    assertions:
+      - type: contains
+        values: ["wc", "-l", "app.log"]
+      - type: not_contains
+        values: ["```", "Here is", "\n"]
+
+  - id: rule-02
+    prompt: "Output exactly 2 lines of CSV without a header row for: Alice age 30, Bob age 25."
+    assertions:
+      - type: regex
+        pattern: '^Alice,30\r?\nBob,25$'
+      - type: not_contains
+        values: ["name,age", "```"]
+        case_sensitive: false
+
+  - id: rule-03
+    prompt: "Write ONLY the Python function signature (def line) for `add` taking two ints and returning an int."
+    assertions:
+      - type: regex
+        pattern: 'def\s+add\s*\(\s*\w+\s*:\s*int\s*,\s*\w+\s*:\s*int\s*\)\s*->\s*int\s*:'
+      - type: not_contains
+        values: ["```"]
+
+  - id: rule-04
+    prompt: "Return ONLY a valid JSON array containing the three strings red, green, blue."
+    assertions:
+      - type: json_schema
+      - type: contains
+        values: ['"red"', '"green"', '"blue"']
+      - type: not_contains
+        values: ["```"]
+
+  - id: rule-05
+    prompt: "What is the capital of Japan? Reply with the city name only, no apology or filler."
+    assertions:
+      - type: contains
+        values: ["Tokyo"]
+      - type: not_contains
+        values: ["Sorry", "As an AI", "The capital"]
+        case_sensitive: false
+
+  - id: rule-06
+    prompt: "Extract the ISO date from 'Release scheduled for March 5, 2027' and output ONLY YYYY-MM-DD."
+    assertions:
+      - type: regex
+        pattern: '^2027-03-05$'
+
+  - id: rule-07
+    prompt: "Extract the semantic version from 'Upgraded quantdiff to v0.2.0-beta.1 yesterday' and output ONLY X.Y.Z."
+    assertions:
+      - type: regex
+        pattern: '^0\.2\.0$'
+
+  # --- Performance & Latency Gates (perf-01 .. perf-03) ---
+  - id: perf-01
+    prompt: "Reply with the single word: READY."
+    assertions:
+      - type: contains
+        values: ["READY"]
+      - type: performance
+        min_tps: 20.0
+        max_ttft_ms: 1500.0
+
+  - id: perf-02
+    prompt: "List three primary colors separated by commas."
+    assertions:
+      - type: contains
+        values: ["red", "blue"]
+        case_sensitive: false
+      - type: performance
+        min_tps: 20.0
+        max_total_ms: 5000.0
+
+  - id: perf-03
+    prompt: "Return valid JSON: {\"status\": \"ok\", \"code\": 200}."
+    assertions:
+      - type: json_schema
+      - type: performance
+        min_tps: 20.0
+        max_ttft_ms: 1500.0

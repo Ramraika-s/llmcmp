@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 
 from rich.console import Console
@@ -258,6 +259,315 @@ def export_report_json(report: SuiteRunReport | ComparisonReport) -> str:
     return report.model_dump_json(indent=2)
 
 
+def _esc(text: str) -> str:
+    """Escape dynamic text for safe HTML5 interpolation."""
+    return html.escape(text, quote=True)
+
+
+_HTML_CSS = """
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --text: #0f172a;
+  --muted: #475569;
+  --border: #e2e8f0;
+  --header-bg: #0f172a;
+  --header-text: #f8fafc;
+  --pass-bg: #dcfce7;
+  --pass-fg: #166534;
+  --fail-bg: #fee2e2;
+  --fail-fg: #991b1b;
+  --warn-bg: #fef9c3;
+  --warn-fg: #854d0e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1120;
+    --surface: #111827;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --border: #1e293b;
+    --header-bg: #020617;
+    --header-text: #f8fafc;
+    --pass-bg: #052e16;
+    --pass-fg: #86efac;
+    --fail-bg: #450a0a;
+    --fail-fg: #fca5a5;
+    --warn-bg: #422006;
+    --warn-fg: #fde047;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+header {
+  background: var(--header-bg);
+  color: var(--header-text);
+  padding: 1.5rem 2rem;
+  border-bottom: 1px solid var(--border);
+}
+header h1 { margin: 0 0 0.25rem; font-size: 1.35rem; }
+header p { margin: 0; color: #94a3b8; font-size: 0.9rem; }
+main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem 2.5rem; }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+}
+.card .label { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
+.card .value {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-top: 0.25rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { padding: 0.65rem 0.85rem; text-align: left; border-bottom: 1px solid var(--border); }
+th { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+tr:last-child td { border-bottom: none; }
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.badge-pass { background: var(--pass-bg); color: var(--pass-fg); }
+.badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
+.badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.delta-pos { color: var(--pass-fg); font-weight: 600; }
+.delta-neg { color: var(--fail-fg); font-weight: 600; }
+.delta-zero { color: var(--muted); }
+section.failures { margin-top: 1.5rem; }
+details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.65rem;
+}
+summary { cursor: pointer; font-weight: 600; }
+ul.reasons { margin: 0.5rem 0 0; padding-left: 1.25rem; font-size: 0.88rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+"""
+
+
+def _html_document(title: str, subtitle: str, body: str) -> str:
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"  <title>{_esc(title)}</title>\n"
+        f"  <style>{_HTML_CSS}</style>\n"
+        "</head>\n"
+        "<body>\n"
+        "  <header>\n"
+        f"    <h1>{_esc(title)}</h1>\n"
+        f"    <p>{_esc(subtitle)}</p>\n"
+        "  </header>\n"
+        f"  <main>\n{body}\n  </main>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def _html_delta_span(text: str, *, favorable: bool | None) -> str:
+    if favorable is None:
+        cls = "delta-zero"
+    elif favorable:
+        cls = "delta-pos"
+    else:
+        cls = "delta-neg"
+    return f'<span class="{cls}">{_esc(text)}</span>'
+
+
+def export_suite_html(report: SuiteRunReport) -> str:
+    """Export a self-contained HTML5 report for a SuiteRunReport."""
+    cards = (
+        '<div class="cards">'
+        f'<div class="card"><div class="label">Target</div>'
+        f'<div class="value">{_esc(report.target.display_name)}</div></div>'
+        f'<div class="card"><div class="label">Runs / Case</div>'
+        f'<div class="value">{report.runs_per_case}</div></div>'
+        f'<div class="card"><div class="label">Pass Rate</div>'
+        f'<div class="value">{report.pass_rate * 100:.1f}%</div></div>'
+        f'<div class="card"><div class="label">Median TPS</div>'
+        f'<div class="value">{_esc(_fmt_tps(report.median_tps))}</div></div>'
+        f'<div class="card"><div class="label">Median TTFT</div>'
+        f'<div class="value">{_esc(_fmt_ms(report.median_ttft_ms))}</div></div>'
+        "</div>"
+    )
+
+    rows: list[str] = []
+    failure_blocks: list[str] = []
+    for case in report.cases:
+        status_label = _fmt_pass_rate(case.pass_rate, report.runs_per_case)
+        badge_cls = "badge-pass" if case.passed else "badge-fail"
+        failures = _collect_case_failures(case)
+        details_text = "; ".join(failures) if failures else "OK"
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(case.case_id)}</code></td>"
+            f'<td><span class="badge {badge_cls}">{_esc(status_label)}</span></td>'
+            f'<td class="num">{_esc(_fmt_tps(case.median_tps))}</td>'
+            f'<td class="num">{_esc(_fmt_ms(case.median_ttft_ms))}</td>'
+            f'<td class="num">{_esc(_fmt_ms(case.median_total_ms))}</td>'
+            f"<td>{_esc(details_text)}</td>"
+            "</tr>"
+        )
+        if failures:
+            items = "".join(f"<li><code>{_esc(reason)}</code></li>" for reason in failures)
+            failure_blocks.append(
+                f"<details open><summary><code>{_esc(case.case_id)}</code></summary>"
+                f'<ul class="reasons">{items}</ul></details>'
+            )
+
+    table_html = (
+        '<div class="table-wrap"><table><thead><tr>'
+        '<th>Case</th><th>Status</th><th class="num">TPS</th>'
+        '<th class="num">TTFT</th><th class="num">Total</th><th>Details</th>'
+        f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+    failures_html = (
+        f'<section class="failures"><h2>Failures</h2>{"".join(failure_blocks)}</section>'
+        if failure_blocks
+        else ""
+    )
+    subtitle = f"Target: {report.target.display_name} · Started: {report.started_at.isoformat()}"
+    return _html_document(
+        f"quantdiff Run: {report.suite}", subtitle, cards + table_html + failures_html
+    )
+
+
+def export_comparison_html(comparison: ComparisonReport) -> str:
+    """Export a self-contained HTML5 report for a ComparisonReport."""
+    pass_delta_pct = comparison.pass_rate_delta * 100.0
+    tps_fav = (
+        None
+        if comparison.tps_delta_pct is None or abs(comparison.tps_delta_pct) < 1e-9
+        else comparison.tps_delta_pct > 0
+    )
+    ttft_fav = (
+        None
+        if comparison.ttft_delta_ms is None or abs(comparison.ttft_delta_ms) < 1e-9
+        else comparison.ttft_delta_ms < 0
+    )
+
+    tps_delta_html = _html_delta_span(_fmt_pct_delta(comparison.tps_delta_pct), favorable=tps_fav)
+    ttft_delta_html = _html_delta_span(_fmt_ms_delta(comparison.ttft_delta_ms), favorable=ttft_fav)
+
+    cards = (
+        '<div class="cards">'
+        f'<div class="card"><div class="label">Baseline</div>'
+        f'<div class="value">{_esc(comparison.baseline_target.display_name)} '
+        f"({comparison.baseline_pass_rate * 100:.1f}%)</div></div>"
+        f'<div class="card"><div class="label">Candidate</div>'
+        f'<div class="value">{_esc(comparison.candidate_target.display_name)} '
+        f"({comparison.candidate_pass_rate * 100:.1f}%, {pass_delta_pct:+.1f}%)</div></div>"
+        f'<div class="card"><div class="label">Regressions / Improvements</div>'
+        f'<div class="value"><span class="badge badge-fail">{comparison.regressions} reg</span> '
+        f'<span class="badge badge-pass">{comparison.improvements} imp</span></div></div>'
+        f'<div class="card"><div class="label">Median TPS</div>'
+        f'<div class="value">{_esc(_fmt_tps(comparison.candidate_median_tps))} '
+        f"({tps_delta_html})</div></div>"
+        f'<div class="card"><div class="label">Median TTFT</div>'
+        f'<div class="value">{_esc(_fmt_ms(comparison.candidate_median_ttft_ms))} '
+        f"({ttft_delta_html})</div></div>"
+        "</div>"
+    )
+
+    status_badge_map = {
+        DiffStatus.REGRESSION: ("REGRESSION", "badge-fail"),
+        DiffStatus.IMPROVEMENT: ("IMPROVEMENT", "badge-pass"),
+        DiffStatus.UNCHANGED_PASS: ("UNCHANGED PASS", "badge-pass"),
+        DiffStatus.UNCHANGED_FAIL: ("UNCHANGED FAIL", "badge-warn"),
+    }
+
+    rows: list[str] = []
+    failure_blocks: list[str] = []
+    for diff in comparison.case_diffs:
+        base_str = _fmt_pass_rate(diff.baseline_pass_rate, comparison.runs_per_case)
+        cand_str = _fmt_pass_rate(diff.candidate_pass_rate, comparison.runs_per_case)
+        diff_label, diff_cls = status_badge_map[diff.status]
+        tps_pair = f"{_fmt_tps(diff.baseline_tps)} -> {_fmt_tps(diff.candidate_tps)}"
+        row_tps_fav = (
+            None
+            if diff.tps_delta_pct is None or abs(diff.tps_delta_pct) < 1e-9
+            else diff.tps_delta_pct > 0
+        )
+        row_ttft_fav = (
+            None
+            if diff.ttft_delta_ms is None or abs(diff.ttft_delta_ms) < 1e-9
+            else diff.ttft_delta_ms < 0
+        )
+        row_tps_cell = _html_delta_span(_fmt_pct_delta(diff.tps_delta_pct), favorable=row_tps_fav)
+        row_ttft_cell = _html_delta_span(_fmt_ms_delta(diff.ttft_delta_ms), favorable=row_ttft_fav)
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(diff.case_id)}</code></td>"
+            f'<td><span class="badge {"badge-pass" if diff.baseline_passed else "badge-fail"}">'
+            f"{_esc(base_str)}</span></td>"
+            f'<td><span class="badge {"badge-pass" if diff.candidate_passed else "badge-fail"}">'
+            f"{_esc(cand_str)}</span></td>"
+            f'<td><span class="badge {diff_cls}">{_esc(diff_label)}</span></td>'
+            f'<td class="num">{_esc(tps_pair)}</td>'
+            f'<td class="num">{row_tps_cell}</td>'
+            f'<td class="num">{row_ttft_cell}</td>'
+            "</tr>"
+        )
+        if diff.candidate_failures:
+            items = "".join(
+                f"<li><code>{_esc(reason)}</code></li>" for reason in diff.candidate_failures
+            )
+            failure_blocks.append(
+                f"<details open><summary><code>{_esc(diff.case_id)}</code></summary>"
+                f'<ul class="reasons">{items}</ul></details>'
+            )
+
+    table_html = (
+        '<div class="table-wrap"><table><thead><tr>'
+        "<th>Case</th><th>Baseline</th><th>Candidate</th><th>Diff</th>"
+        '<th class="num">TPS (Base -&gt; Cand)</th><th class="num">TPS Δ</th>'
+        '<th class="num">TTFT Δ</th>'
+        f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+    failures_html = (
+        f'<section class="failures"><h2>Candidate Failures</h2>{"".join(failure_blocks)}</section>'
+        if failure_blocks
+        else ""
+    )
+    subtitle = (
+        f"{comparison.baseline_target.display_name} vs "
+        f"{comparison.candidate_target.display_name} · Runs/case: {comparison.runs_per_case}"
+    )
+    return _html_document(
+        f"quantdiff Comparison: {comparison.suite}",
+        subtitle,
+        cards + table_html + failures_html,
+    )
+
+
 def write_report_file(path: Path, content: str) -> Path:
     """Write report content to disk, creating parent directories as needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -266,8 +576,10 @@ def write_report_file(path: Path, content: str) -> Path:
 
 
 __all__ = [
+    "export_comparison_html",
     "export_comparison_markdown",
     "export_report_json",
+    "export_suite_html",
     "export_suite_markdown",
     "render_comparison_report",
     "render_suite_report",

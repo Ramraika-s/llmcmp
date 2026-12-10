@@ -4,12 +4,32 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quantdiff"
-version = "0.1.1"
+version = "0.2.0"
 description = "Pytest for Local AI — fast regression testing and quantization diffing CLI"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
+keywords = [
+    "llm",
+    "local-ai",
+    "ollama",
+    "llama.cpp",
+    "evaluation",
+    "regression-testing",
+    "quantization",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "httpx>=0.27,<1.0",
     "pydantic>=2.7,<3.0",

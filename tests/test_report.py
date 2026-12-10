@@ -21,8 +21,10 @@ from quantdiff.models import (
     SuiteRunReport,
 )
 from quantdiff.report import (
+    export_comparison_html,
     export_comparison_markdown,
     export_report_json,
+    export_suite_html,
     export_suite_markdown,
     render_comparison_report,
     render_suite_report,
@@ -212,3 +214,94 @@ def test_markdown_and_json_exporters_and_write_file(tmp_path: Path) -> None:
     written = write_report_file(out_file, comp_md)
     assert written == out_file
     assert out_file.read_text(encoding="utf-8") == comp_md
+
+
+def test_html_exporters_are_self_contained_and_escape_xss() -> None:
+    """HTML exporters produce standalone HTML5 with no external links and escape XSS payloads."""
+    xss_payload = "<script>alert(1)</script>"
+    escaped_payload = "&lt;script&gt;alert(1)&lt;/script&gt;"
+
+    bad_target = ModelTarget(
+        backend=BackendKind.OLLAMA,
+        model="m",
+        base_url="http://127.0.0.1:11434",
+        alias=f"target-{xss_payload}",
+    )
+    bad_case = CaseSummary(
+        case_id=f"case-{xss_payload}",
+        runs=[
+            CaseRunResult(
+                run_index=0,
+                result=RunResult(content=""),
+                outcomes=[
+                    AssertionOutcome(
+                        assertion_type="contains",
+                        passed=False,
+                        message=f"missing {xss_payload}",
+                    )
+                ],
+                passed=False,
+            )
+        ],
+        pass_rate=0.0,
+        passed=False,
+        median_tps=10.0,
+        median_ttft_ms=50.0,
+        median_total_ms=100.0,
+    )
+    suite_report = SuiteRunReport(
+        suite=f"suite-{xss_payload}",
+        target=bad_target,
+        cases=[bad_case],
+        pass_rate=0.0,
+        median_tps=10.0,
+        median_ttft_ms=50.0,
+    )
+
+    suite_html = export_suite_html(suite_report)
+    assert suite_html.startswith("<!DOCTYPE html>")
+    assert "<link " not in suite_html
+    assert "<script" not in suite_html
+    assert escaped_payload in suite_html
+
+    comp_report = ComparisonReport(
+        suite=f"suite-{xss_payload}",
+        baseline_target=bad_target,
+        candidate_target=bad_target,
+        case_diffs=[
+            CaseDiff(
+                case_id=f"diff-{xss_payload}",
+                status=DiffStatus.REGRESSION,
+                baseline_passed=True,
+                candidate_passed=False,
+                baseline_pass_rate=1.0,
+                candidate_pass_rate=0.0,
+                baseline_tps=50.0,
+                candidate_tps=40.0,
+                tps_delta_pct=-20.0,
+                baseline_ttft_ms=100.0,
+                candidate_ttft_ms=150.0,
+                ttft_delta_ms=50.0,
+                candidate_failures=[f"[json_schema] {xss_payload}"],
+            )
+        ],
+        baseline_pass_rate=1.0,
+        candidate_pass_rate=0.0,
+        pass_rate_delta=-1.0,
+        regressions=1,
+        baseline_median_tps=50.0,
+        candidate_median_tps=40.0,
+        tps_delta_pct=-20.0,
+        baseline_median_ttft_ms=100.0,
+        candidate_median_ttft_ms=150.0,
+        ttft_delta_ms=50.0,
+    )
+
+    comp_html = export_comparison_html(comp_report)
+    assert comp_html.startswith("<!DOCTYPE html>")
+    assert "<link " not in comp_html
+    assert "<script" not in comp_html
+    assert escaped_payload in comp_html
+    assert "REGRESSION" in comp_html
+    assert "-20.0%" in comp_html
+    assert "+50 ms" in comp_html

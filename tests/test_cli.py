@@ -76,10 +76,12 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
 
     md_out = tmp_path / "report.md"
     json_out = tmp_path / "report.json"
+    html_out = tmp_path / "report.html"
 
     with respx.mock(assert_all_called=True) as router:
         router.post("http://127.0.0.1:11434/api/chat").mock(
             side_effect=[
+                httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}')),
                 httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}')),
                 httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}')),
                 httpx.Response(200, content=_ollama_ndjson("not json")),
@@ -118,6 +120,22 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
         assert res_json.exit_code == 0
         assert json.loads(json_out.read_text(encoding="utf-8"))["suite"] == "cli-run-test"
 
+        res_html = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen2.5:7b",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--out",
+                str(html_out),
+            ],
+        )
+        assert res_html.exit_code == 0
+        assert html_out.is_file()
+        assert html_out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+
         res_fail = runner.invoke(
             app,
             ["run", "ollama:qwen2.5:7b", "--suite", str(suite_path), "--no-warmup"],
@@ -155,6 +173,7 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     diff_out = tmp_path / "diff.md"
+    diff_html_out = tmp_path / "diff.html"
 
     def _model_response(request: httpx.Request) -> httpx.Response:
         model = json.loads(request.content)["model"]
@@ -183,6 +202,24 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
         assert "REGRESSION" in res_reg.stdout
         assert diff_out.is_file()
         assert "`regression`" in diff_out.read_text(encoding="utf-8")
+
+        # HTML comparison export
+        res_html = runner.invoke(
+            app,
+            [
+                "compare",
+                "ollama:base-pass",
+                "ollama:cand-fail",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--out",
+                str(diff_html_out),
+            ],
+        )
+        assert res_html.exit_code == 1
+        assert diff_html_out.is_file()
+        assert diff_html_out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
         # Unchanged fail: both fail -> 0 regressions -> exit 0 without --strict
         res_unchanged_fail = runner.invoke(

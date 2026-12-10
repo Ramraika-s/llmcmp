@@ -22,8 +22,10 @@ from quantdiff.loader import (
 )
 from quantdiff.models import CaseSummary, ModelTarget
 from quantdiff.report import (
+    export_comparison_html,
     export_comparison_markdown,
     export_report_json,
+    export_suite_html,
     export_suite_markdown,
     render_comparison_report,
     render_suite_report,
@@ -172,7 +174,11 @@ def run(
     ] = None,
     out: Annotated[
         Path | None,
-        typer.Option("--out", "-o", help="Write Markdown report (or JSON if .json extension)."),
+        typer.Option(
+            "--out",
+            "-o",
+            help="Write report to file: Markdown (default), .html, or .json.",
+        ),
     ] = None,
 ) -> None:
     """Run an evaluation suite against a single target model."""
@@ -238,11 +244,13 @@ def run(
     render_suite_report(report)
 
     if out is not None:
-        content = (
-            export_report_json(report)
-            if out.suffix.lower() == ".json"
-            else export_suite_markdown(report)
-        )
+        suffix = out.suffix.lower()
+        if suffix == ".json":
+            content = export_report_json(report)
+        elif suffix in {".html", ".htm"}:
+            content = export_suite_html(report)
+        else:
+            content = export_suite_markdown(report)
         write_report_file(out, content)
         err.print(f"Saved report to {out}")
 
@@ -281,7 +289,11 @@ def compare(
     ] = None,
     out: Annotated[
         Path | None,
-        typer.Option("--out", "-o", help="Write Markdown diff (or JSON if .json extension)."),
+        typer.Option(
+            "--out",
+            "-o",
+            help="Write diff report to file: Markdown (default), .html, or .json.",
+        ),
     ] = None,
     strict: Annotated[
         bool,
@@ -363,11 +375,13 @@ def compare(
     render_comparison_report(comparison)
 
     if out is not None:
-        content = (
-            export_report_json(comparison)
-            if out.suffix.lower() == ".json"
-            else export_comparison_markdown(comparison)
-        )
+        suffix = out.suffix.lower()
+        if suffix == ".json":
+            content = export_report_json(comparison)
+        elif suffix in {".html", ".htm"}:
+            content = export_comparison_html(comparison)
+        else:
+            content = export_comparison_markdown(comparison)
         write_report_file(out, content)
         err.print(f"Saved comparison report to {out}")
 
