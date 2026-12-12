@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from quantdiff.loader import load_suite, resolve_judge_target, resolve_suite_schemas
-from quantdiff.runner import suite_requires_judge
+from llmcmp.loader import load_suite, resolve_judge_target, resolve_suite_schemas
+from llmcmp.runner import suite_requires_judge
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QUANT_BENCH_DIR = REPO_ROOT / "examples" / "quant-bench"

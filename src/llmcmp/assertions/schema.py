@@ -7,9 +7,9 @@ import re
 
 from pydantic import ValidationError
 
-from quantdiff.assertions.base import AssertionContext, register_assertion
-from quantdiff.loader import SchemaResolutionError, resolve_schema
-from quantdiff.models import AssertionOutcome, JsonSchemaAssertion, RunResult
+from llmcmp.assertions.base import AssertionContext, register_assertion
+from llmcmp.loader import SchemaResolutionError, resolve_schema
+from llmcmp.models import AssertionOutcome, JsonSchemaAssertion, RunResult
 
 _OPEN_FENCE_RE = re.compile(r"^```(?:json)?[ \t]*\r?\n", re.IGNORECASE)
 

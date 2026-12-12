@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from quantdiff.backends.base import (
+from llmcmp.backends.base import (
     BackendRequest,
     build_messages,
     build_openai_tools,
@@ -19,7 +19,7 @@ from quantdiff.backends.base import (
     parse_tool_arguments,
     resolve_system_prompt,
 )
-from quantdiff.models import ModelTarget, RunResult, RunTimings, ToolCall
+from llmcmp.models import ModelTarget, RunResult, RunTimings, ToolCall
 
 
 class OllamaBackend:
@@ -76,6 +76,8 @@ class OllamaBackend:
                 json=payload,
                 timeout=request.params.timeout_s,
             ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
                 response.raise_for_status()
                 async for raw_line in response.aiter_lines():
                     line = raw_line.strip()

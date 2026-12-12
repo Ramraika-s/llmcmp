@@ -1,12 +1,28 @@
 # Changelog
 
-All notable changes to `quantdiff` are documented in this file.
+All notable changes to `llmcmp` are documented in this file.
+
+## [0.3.0a1] - 2026-12-13
+
+### Changed
+- Renamed package and CLI from `quantdiff` (`qd`) to `llmcmp` (`lcmp`).
+
+### Added
+- Fast pre-flight server health and model availability checks (`src/llmcmp/preflight.py`) wired into `lcmp run` and `lcmp compare` (with `--no-preflight` opt-out).
+
+## [0.2.1] - 2026-12-12
+
+### Fixed
+- Read streamed HTTP error responses (`status_code >= 400`) inside the stream context before closing and extract Ollama/OpenAI JSON error messages cleanly in `format_http_status_error`.
+- Prevented vertical cell wrapping and case ID clipping in `render_comparison_report` at 80-column widths (`no_wrap=True`, compact `= PASS` / `= FAIL` / `▼ REGR` / `▲ IMPR` labels, and `TPS (tok/s)` `10.0 → 15.9` formatting).
+- Styled `0 reg` with `badge-pass` and `0 imp` with `badge-neutral` in `export_comparison_html`.
+- Made `--out` / `-o` repeatable on `lcmp run` and `lcmp compare` so multiple output formats can be exported in a single run.
 
 ## [0.2.0] - 2026-12-11
 
 ### Added
 - Self-contained HTML5 report exporters (`export_suite_html`, `export_comparison_html`) with light/dark CSS, semantic badges, expandable failure `<details>`, and strict HTML escaping.
-- `.html` / `.htm` output routing in `qd run --out` and `qd compare --out`.
+- `.html` / `.htm` output routing in `lcmp run --out` and `lcmp compare --out`.
 - 25-case `examples/quant-bench/eval.yaml` benchmark suite, 5-case `examples/quant-bench/eval_judge.yaml` suite, and `examples/quant-bench/schemas.py`.
 - PyPI keywords and classifiers in `pyproject.toml`.
 
@@ -20,7 +36,7 @@ All notable changes to `quantdiff` are documented in this file.
 ## [0.1.0] - 2026-12-03
 
 ### Added
-- Installable `quantdiff` / `qd` Typer CLI with `init`, `run`, and `compare` commands.
+- Installable `llmcmp` / `lcmp` Typer CLI with `init`, `run`, and `compare` commands.
 - Rich terminal tables, GitHub-flavored Markdown exporters, and JSON report serialization.
 - Semaphore-bounded async runner with warmup pass and deterministic comparison diff engine.
 - Streaming SSE/NDJSON backends (`ollama`, `llamacpp`, `openai`) sharing a single `httpx.AsyncClient`.

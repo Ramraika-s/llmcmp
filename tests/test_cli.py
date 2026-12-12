@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.cli using CliRunner and respx."""
+"""Unit tests for llmcmp.cli using CliRunner and respx."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import httpx
 import respx
 from typer.testing import CliRunner
 
-from quantdiff import __version__
-from quantdiff.cli import app
-from quantdiff.loader import load_suite, resolve_suite_schemas
+from llmcmp import __version__
+from llmcmp.cli import app
+from llmcmp.loader import load_suite, resolve_suite_schemas
 
 runner = CliRunner()
 
@@ -32,10 +32,10 @@ def _ollama_ndjson(content: str) -> bytes:
 
 
 def test_cli_version() -> None:
-    """--version prints `quantdiff <version>` and exits 0."""
+    """--version prints `llmcmp <version>` and exits 0."""
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
-    assert result.stdout.strip() == f"quantdiff {__version__}"
+    assert result.stdout.strip() == f"llmcmp {__version__}"
 
 
 def test_cli_init_scaffold_and_force_behavior(tmp_path: Path) -> None:
@@ -96,6 +96,7 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--out",
                 str(md_out),
             ],
@@ -113,6 +114,7 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--out",
                 str(json_out),
             ],
@@ -128,6 +130,7 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--out",
                 str(html_out),
             ],
@@ -138,7 +141,14 @@ def test_cli_run_pass_fail_error_and_exports(tmp_path: Path) -> None:
 
         res_fail = runner.invoke(
             app,
-            ["run", "ollama:qwen2.5:7b", "--suite", str(suite_path), "--no-warmup"],
+            [
+                "run",
+                "ollama:qwen2.5:7b",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+            ],
         )
         assert res_fail.exit_code == 1
 
@@ -194,12 +204,13 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--out",
                 str(diff_out),
             ],
         )
         assert res_reg.exit_code == 1
-        assert "REGRESSION" in res_reg.stdout
+        assert "▼ REGR" in res_reg.stdout
         assert diff_out.is_file()
         assert "`regression`" in diff_out.read_text(encoding="utf-8")
 
@@ -213,6 +224,7 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--out",
                 str(diff_html_out),
             ],
@@ -231,6 +243,7 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
             ],
         )
         assert res_unchanged_fail.exit_code == 0
@@ -245,7 +258,92 @@ def test_cli_compare_regression_pass_and_strict(tmp_path: Path) -> None:
                 "--suite",
                 str(suite_path),
                 "--no-warmup",
+                "--no-preflight",
                 "--strict",
             ],
         )
         assert res_strict.exit_code == 1
+
+
+def test_cli_repeatable_out_writes_all_formats(tmp_path: Path) -> None:
+    """Passing -o multiple times writes Markdown, HTML, and JSON in a single invocation."""
+    (tmp_path / "schemas.py").write_text(
+        "from pydantic import BaseModel\nclass Invoice(BaseModel):\n    vendor: str\n",
+        encoding="utf-8",
+    )
+    suite_path = tmp_path / "eval.yaml"
+    suite_path.write_text(
+        "suite: multi-out-test\n"
+        "cases:\n"
+        "  - id: inv-1\n"
+        "    prompt: Extract\n"
+        "    assertions:\n"
+        "      - type: json_schema\n"
+        "        schema: schemas.py:Invoice\n",
+        encoding="utf-8",
+    )
+
+    run_md = tmp_path / "run.md"
+    run_html = tmp_path / "run.html"
+    run_json = tmp_path / "run.json"
+
+    cmp_md = tmp_path / "cmp.md"
+    cmp_html = tmp_path / "cmp.html"
+    cmp_json = tmp_path / "cmp.json"
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}'))
+        )
+
+        res_run = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+                "-o",
+                str(run_md),
+                "-o",
+                str(run_html),
+                "-o",
+                str(run_json),
+            ],
+        )
+        assert res_run.exit_code == 0
+
+        res_cmp = runner.invoke(
+            app,
+            [
+                "compare",
+                "ollama:q8",
+                "ollama:q4",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+                "-o",
+                str(cmp_md),
+                "-o",
+                str(cmp_html),
+                "-o",
+                str(cmp_json),
+            ],
+        )
+        assert res_cmp.exit_code == 0
+
+    for md_path, html_path, json_path in (
+        (run_md, run_html, run_json),
+        (cmp_md, cmp_html, cmp_json),
+    ):
+        assert md_path.is_file() and "multi-out-test" in md_path.read_text(encoding="utf-8")
+        assert html_path.is_file() and html_path.read_text(encoding="utf-8").startswith(
+            "<!DOCTYPE html>"
+        )
+        assert (
+            json_path.is_file()
+            and json.loads(json_path.read_text(encoding="utf-8"))["suite"] == "multi-out-test"
+        )

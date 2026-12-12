@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.backends using respx (no live network calls)."""
+"""Unit tests for llmcmp.backends using respx (no live network calls)."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ import httpx
 import pytest
 import respx
 
-from quantdiff.backends import (
+from llmcmp.backends import (
     BackendRequest,
     LlamaCppBackend,
     OllamaBackend,
     OpenAICompatBackend,
     create_backend,
 )
-from quantdiff.backends.base import build_chat_completions_url
-from quantdiff.models import BackendKind, GenerationParams, ModelTarget, ToolDefinition
+from llmcmp.backends.base import build_chat_completions_url
+from llmcmp.models import BackendKind, GenerationParams, ModelTarget, ToolDefinition
 
 
 def _sse_body(*events: dict[str, object] | str, include_comment: bool = False) -> bytes:
@@ -378,3 +378,43 @@ async def test_backend_resilient_error_handling() -> None:
         assert res.error is not None and expected_substr in res.error
         assert res.finish_reason == "error"
         assert res.timings.total_ms >= 0.0
+
+
+async def test_streamed_http_error_json_body_extraction() -> None:
+    """Streamed 404/400 JSON error bodies are read before closing and extracted cleanly."""
+    openai_target = ModelTarget(
+        backend=BackendKind.OPENAI_COMPAT,
+        model="m1",
+        base_url="http://127.0.0.1:1234/v1",
+    )
+    ollama_target = ModelTarget(
+        backend=BackendKind.OLLAMA,
+        model="llama3.1:8b",
+        base_url="http://127.0.0.1:11434",
+    )
+
+    ollama_stream = httpx.ByteStream(
+        json.dumps({"error": "model 'llama3.1:8b' not found"}).encode()
+    )
+    openai_stream = httpx.ByteStream(
+        json.dumps({"error": {"message": "context length exceeded"}}).encode()
+    )
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(404, stream=ollama_stream)
+        )
+        router.post("http://127.0.0.1:1234/v1/chat/completions").mock(
+            return_value=httpx.Response(400, stream=openai_stream)
+        )
+
+        async with httpx.AsyncClient() as client:
+            ollama_res = await create_backend(BackendKind.OLLAMA, client).generate(
+                ollama_target, BackendRequest(prompt="hi")
+            )
+            openai_res = await create_backend(BackendKind.OPENAI_COMPAT, client).generate(
+                openai_target, BackendRequest(prompt="hi")
+            )
+
+    assert ollama_res.error == "HTTP 404: model 'llama3.1:8b' not found"
+    assert openai_res.error == "HTTP 400: context length exceeded"

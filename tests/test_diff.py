@@ -1,11 +1,11 @@
-"""Unit tests for quantdiff.diff."""
+"""Unit tests for llmcmp.diff."""
 
 from __future__ import annotations
 
 import pytest
 
-from quantdiff.diff import compare_reports
-from quantdiff.models import (
+from llmcmp.diff import compare_reports
+from llmcmp.models import (
     AssertionOutcome,
     BackendKind,
     CaseRunResult,

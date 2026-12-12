@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from quantdiff.assertions.base import AssertionContext, register_assertion
-from quantdiff.models import AssertionOutcome, RunResult, ToolCallAssertion
+from llmcmp.assertions.base import AssertionContext, register_assertion
+from llmcmp.models import AssertionOutcome, RunResult, ToolCallAssertion
 
 
 def _matches_subset(expected: Any, actual: Any) -> bool:

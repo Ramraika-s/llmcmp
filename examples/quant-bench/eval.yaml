@@ -353,7 +353,7 @@ cases:
         pattern: '^2027-03-05$'
 
   - id: rule-07
-    prompt: "Extract the semantic version from 'Upgraded quantdiff to v0.2.0-beta.1 yesterday' and output ONLY X.Y.Z."
+    prompt: "Extract the semantic version from 'Upgraded llmcmp to v0.2.0-beta.1 yesterday' and output ONLY X.Y.Z."
     assertions:
       - type: regex
         pattern: '^0\.2\.0$'

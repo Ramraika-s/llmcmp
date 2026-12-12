@@ -1,27 +1,30 @@
-"""Typer CLI entry point for quantdiff (`quantdiff` / `qd`)."""
+"""Typer CLI entry point for llmcmp (`llmcmp` / `lcmp`)."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 
-from quantdiff import __version__
-from quantdiff.assertions import UnknownAssertionError
-from quantdiff.diff import compare_reports
-from quantdiff.loader import (
+from llmcmp import __version__
+from llmcmp.assertions import UnknownAssertionError
+from llmcmp.diff import compare_reports
+from llmcmp.loader import (
     ConfigLoadError,
     load_suite,
     resolve_judge_target,
     resolve_suite_schemas,
     resolve_target,
 )
-from quantdiff.models import CaseSummary, ModelTarget
-from quantdiff.report import (
+from llmcmp.models import CaseSummary, ModelTarget
+from llmcmp.preflight import PreflightCheckResult, run_preflight
+from llmcmp.report import (
     export_comparison_html,
     export_comparison_markdown,
     export_report_json,
@@ -31,7 +34,7 @@ from quantdiff.report import (
     render_suite_report,
     write_report_file,
 )
-from quantdiff.runner import run_comparison, run_suite, suite_requires_judge
+from llmcmp.runner import run_comparison, run_suite, suite_requires_judge
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -40,7 +43,7 @@ EXIT_ERROR = 2
 DEFAULT_INIT_DIR = Path(".")
 DEFAULT_SUITE_PATH = Path("eval.yaml")
 
-_STARTER_SCHEMAS_PY = '''"""Pydantic output schemas for quantdiff evaluation cases."""
+_STARTER_SCHEMAS_PY = '''"""Pydantic output schemas for llmcmp evaluation cases."""
 
 from pydantic import BaseModel
 
@@ -84,7 +87,7 @@ cases:
 """
 
 app = typer.Typer(
-    name="quantdiff",
+    name="llmcmp",
     help="Pytest for Local AI — regression testing and quantization diffing CLI.",
     no_args_is_help=True,
     add_completion=False,
@@ -93,7 +96,7 @@ app = typer.Typer(
 
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"quantdiff {__version__}")
+        typer.echo(f"llmcmp {__version__}")
         raise typer.Exit(EXIT_OK)
 
 
@@ -106,7 +109,7 @@ def main(
             "-V",
             callback=_version_callback,
             is_eager=True,
-            help="Show quantdiff version and exit.",
+            help="Show llmcmp version and exit.",
         ),
     ] = False,
 ) -> None:
@@ -116,6 +119,37 @@ def main(
 
 def _error_console() -> Console:
     return Console(stderr=True)
+
+
+def _format_preflight_meta(res: PreflightCheckResult) -> str:
+    parts: list[str] = []
+    if res.quantization:
+        parts.append(res.quantization)
+    if res.parameter_size:
+        parts.append(res.parameter_size)
+    if res.context_length is not None:
+        parts.append(f"ctx={res.context_length}")
+    parts.append(f"{res.latency_ms:.0f} ms")
+    return ", ".join(parts)
+
+
+def _run_cli_preflight(targets: Sequence[ModelTarget], err: Console) -> None:
+    results = asyncio.run(run_preflight(targets))
+    any_failed = False
+    for res in results:
+        name = escape_markup(res.target.display_name)
+        if res.ok:
+            meta = escape_markup(_format_preflight_meta(res))
+            err.print(f"[green]✓[/green] {name} [dim]({meta})[/dim]")
+            for warning in res.warnings:
+                err.print(f"  [yellow]![/yellow] {escape_markup(warning)}")
+        else:
+            any_failed = True
+            detail = escape_markup(res.error or "Unknown pre-flight error")
+            err.print(f"[red]✗[/red] {name} — [red]{detail}[/red]")
+
+    if any_failed:
+        raise typer.Exit(EXIT_ERROR)
 
 
 @app.command()
@@ -168,16 +202,20 @@ def run(
         bool,
         typer.Option("--no-warmup", help="Skip 1-token warmup request before timed cases."),
     ] = False,
+    no_preflight: Annotated[
+        bool,
+        typer.Option("--no-preflight", help="Skip pre-flight server and model checks."),
+    ] = False,
     judge: Annotated[
         str | None,
         typer.Option("--judge", "-j", help="Judge target override (YAML alias or backend:model)."),
     ] = None,
     out: Annotated[
-        Path | None,
+        list[Path] | None,
         typer.Option(
             "--out",
             "-o",
-            help="Write report to file: Markdown (default), .html, or .json.",
+            help="Write report to file (repeatable): Markdown (default), .html, or .json.",
         ),
     ] = None,
 ) -> None:
@@ -200,6 +238,12 @@ def run(
         raise typer.Exit(EXIT_ERROR)
 
     judge_temp = loaded_suite.judge.temperature if loaded_suite.judge is not None else 0.0
+
+    if not no_preflight:
+        targets_to_check = [resolved_target]
+        if resolved_judge is not None:
+            targets_to_check.append(resolved_judge)
+        _run_cli_preflight(targets_to_check, err)
 
     with Progress(
         SpinnerColumn(),
@@ -243,16 +287,16 @@ def run(
 
     render_suite_report(report)
 
-    if out is not None:
-        suffix = out.suffix.lower()
+    for out_path in out or []:
+        suffix = out_path.suffix.lower()
         if suffix == ".json":
             content = export_report_json(report)
         elif suffix in {".html", ".htm"}:
             content = export_suite_html(report)
         else:
             content = export_suite_markdown(report)
-        write_report_file(out, content)
-        err.print(f"Saved report to {out}")
+        write_report_file(out_path, content)
+        err.print(f"Saved report to {out_path}")
 
     raise typer.Exit(EXIT_OK if report.pass_rate == 1.0 else EXIT_FAILED)
 
@@ -283,16 +327,20 @@ def compare(
         bool,
         typer.Option("--no-warmup", help="Skip 1-token warmup request before timed cases."),
     ] = False,
+    no_preflight: Annotated[
+        bool,
+        typer.Option("--no-preflight", help="Skip pre-flight server and model checks."),
+    ] = False,
     judge: Annotated[
         str | None,
         typer.Option("--judge", "-j", help="Judge target override (YAML alias or backend:model)."),
     ] = None,
     out: Annotated[
-        Path | None,
+        list[Path] | None,
         typer.Option(
             "--out",
             "-o",
-            help="Write diff report to file: Markdown (default), .html, or .json.",
+            help="Write diff report to file (repeatable): Markdown (default), .html, or .json.",
         ),
     ] = None,
     strict: Annotated[
@@ -323,6 +371,12 @@ def compare(
         raise typer.Exit(EXIT_ERROR)
 
     judge_temp = loaded_suite.judge.temperature if loaded_suite.judge is not None else 0.0
+
+    if not no_preflight:
+        targets_to_check = [baseline_target, candidate_target]
+        if resolved_judge is not None:
+            targets_to_check.append(resolved_judge)
+        _run_cli_preflight(targets_to_check, err)
 
     total_cases = len(loaded_suite.cases)
     with Progress(
@@ -374,16 +428,16 @@ def compare(
     comparison = compare_reports(base_report, cand_report)
     render_comparison_report(comparison)
 
-    if out is not None:
-        suffix = out.suffix.lower()
+    for out_path in out or []:
+        suffix = out_path.suffix.lower()
         if suffix == ".json":
             content = export_report_json(comparison)
         elif suffix in {".html", ".htm"}:
             content = export_comparison_html(comparison)
         else:
             content = export_comparison_markdown(comparison)
-        write_report_file(out, content)
-        err.print(f"Saved comparison report to {out}")
+        write_report_file(out_path, content)
+        err.print(f"Saved comparison report to {out_path}")
 
     failed = comparison.regressions > 0 or (strict and cand_report.pass_rate < 1.0)
     raise typer.Exit(EXIT_FAILED if failed else EXIT_OK)

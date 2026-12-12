@@ -10,10 +10,10 @@ import pytest
 import respx
 from typer.testing import CliRunner
 
-from quantdiff.assertions import AssertionContext, evaluate_assertion
-from quantdiff.backends import BackendRequest
-from quantdiff.cli import app
-from quantdiff.models import (
+from llmcmp.assertions import AssertionContext, evaluate_assertion
+from llmcmp.backends import BackendRequest
+from llmcmp.cli import app
+from llmcmp.models import (
     BackendKind,
     EvalSuite,
     LlmJudgeAssertion,
@@ -23,8 +23,8 @@ from quantdiff.models import (
     ToolCall,
     ToolCallAssertion,
 )
-from quantdiff.models import TestCase as EvalCase
-from quantdiff.runner import run_suite
+from llmcmp.models import TestCase as EvalCase
+from llmcmp.runner import run_suite
 
 runner = CliRunner()
 
@@ -314,6 +314,7 @@ def test_cli_judge_preflight_and_override(tmp_path: Path) -> None:
                 "--judge",
                 "ollama:judge-pass",
                 "--no-warmup",
+                "--no-preflight",
             ],
         )
         assert ok.exit_code == 0
@@ -328,6 +329,47 @@ def test_cli_judge_preflight_and_override(tmp_path: Path) -> None:
                 "--judge",
                 "ollama:judge-fail",
                 "--no-warmup",
+                "--no-preflight",
             ],
         )
         assert fail.exit_code == 1
+
+
+def test_cli_preflight_aborts_before_inference_on_missing_judge(tmp_path: Path) -> None:
+    """Failed preflight (404 on judge model) exits 2 with zero /api/chat calls."""
+    suite_path = tmp_path / "eval.yaml"
+    suite_path.write_text(
+        "suite: cli-preflight-test\n"
+        "cases:\n"
+        "  - id: j1\n"
+        "    prompt: Explain gravity briefly.\n"
+        "    assertions:\n"
+        "      - type: llm_judge\n"
+        "        rubric: Accurate.\n"
+        "        min_score: 0.8\n",
+        encoding="utf-8",
+    )
+
+    def _show_response(request: httpx.Request) -> httpx.Response:
+        model = json.loads(request.content)["model"]
+        if model == "cand-model":
+            return httpx.Response(200, json={"details": {"quantization_level": "Q4_K_M"}})
+        return httpx.Response(404, json={"error": f"model '{model}' not found"})
+
+    with respx.mock(assert_all_called=True) as router:
+        show_route = router.post("http://127.0.0.1:11434/api/show").mock(side_effect=_show_response)
+        res = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:cand-model",
+                "--suite",
+                str(suite_path),
+                "--judge",
+                "ollama:missing-judge",
+                "--no-warmup",
+            ],
+        )
+
+    assert res.exit_code == 2
+    assert show_route.call_count == 2

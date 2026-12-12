@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from quantdiff.models import (
+from llmcmp.models import (
     CaseDiff,
     CaseSummary,
     ComparisonReport,

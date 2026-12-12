@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.loader."""
+"""Unit tests for llmcmp.loader."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from quantdiff.loader import (
+from llmcmp.loader import (
     ConfigLoadError,
     SchemaResolutionError,
     TargetResolutionError,
@@ -16,7 +16,7 @@ from quantdiff.loader import (
     resolve_suite_schemas,
     resolve_target,
 )
-from quantdiff.models import BackendKind, EvalSuite, ModelTarget
+from llmcmp.models import BackendKind, EvalSuite, ModelTarget
 
 
 def _write_minimal_suite(path: Path, extra_body: str = "") -> Path:
@@ -268,7 +268,7 @@ def test_resolve_schema_avoids_collision_across_directories(tmp_path: Path) -> N
 
 def test_resolve_schema_dotted_module_and_errors(tmp_path: Path) -> None:
     """Dotted module import works and invalid schema references raise SchemaResolutionError."""
-    resolved = resolve_schema("quantdiff.models:ModelTarget")
+    resolved = resolve_schema("llmcmp.models:ModelTarget")
     assert resolved is ModelTarget
 
     not_model = tmp_path / "plain.py"

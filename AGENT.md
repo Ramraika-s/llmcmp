@@ -1,24 +1,25 @@
 # AGENT.md
 
-Engineering rules and architecture contract for `quantdiff`.
+Engineering rules and architecture contract for `llmcmp`.
 
 ## Project Identity
 
-- **Name:** `quantdiff` (primary CLI) and `qd` (alias) — "Pytest for Local AI"
+- **Name:** `llmcmp` (primary CLI) and `lcmp` (alias) — "Pytest for Local AI"
 - **License:** Apache-2.0 (`LICENSE` and `NOTICE` must be preserved)
 - **Runtime:** Python 3.11+
 - **Package Manager & Tooling:** `uv`, `hatchling`, `ruff`, `pytest`, `respx`
 
 ## Target Architecture (`src/` layout)
 
-- `src/quantdiff/models.py` — immutable Pydantic v2 contracts
-- `src/quantdiff/loader.py` — YAML parser, target parser, `importlib` Pydantic schema resolver
-- `src/quantdiff/backends/` — `base.py` (Protocol + shared `httpx.AsyncClient`), `openai_compat.py` (SSE), `llamacpp.py` (SSE + native `timings`), `ollama.py` (`/api/chat` NDJSON + `load_duration`)
-- `src/quantdiff/assertions/` — `base.py` (decorator registry), `text.py`, `schema.py`, `perf.py`, `tools.py`, `judge.py`
-- `src/quantdiff/runner.py` — warm-up pass + `asyncio.Semaphore` concurrency control
-- `src/quantdiff/diff.py` — baseline vs candidate regression and latency deltas
-- `src/quantdiff/report.py` — Rich terminal table + Markdown/HTML export
-- `src/quantdiff/cli.py` — Typer commands (`init`, `run`, `compare`)
+- `src/llmcmp/models.py` — immutable Pydantic v2 contracts
+- `src/llmcmp/loader.py` — YAML parser, target parser, `importlib` Pydantic schema resolver
+- `src/llmcmp/preflight.py` — pre-flight server health and model availability probes
+- `src/llmcmp/backends/` — `base.py` (Protocol + shared `httpx.AsyncClient`), `openai_compat.py` (SSE), `llamacpp.py` (SSE + native `timings`), `ollama.py` (`/api/chat` NDJSON + `load_duration`)
+- `src/llmcmp/assertions/` — `base.py` (decorator registry), `text.py`, `schema.py`, `perf.py`, `tools.py`, `judge.py`
+- `src/llmcmp/runner.py` — warm-up pass + `asyncio.Semaphore` concurrency control
+- `src/llmcmp/diff.py` — baseline vs candidate regression and latency deltas
+- `src/llmcmp/report.py` — Rich terminal table + Markdown/HTML export
+- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`)
 
 ## Hard Guardrails
 

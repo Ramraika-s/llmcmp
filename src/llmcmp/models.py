@@ -1,4 +1,4 @@
-"""Immutable Pydantic v2 data contracts for quantdiff."""
+"""Immutable Pydantic v2 data contracts for llmcmp."""
 
 from __future__ import annotations
 

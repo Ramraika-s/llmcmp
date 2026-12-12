@@ -11,9 +11,9 @@ from datetime import UTC, datetime
 import httpx
 from pydantic import BaseModel
 
-from quantdiff.assertions import AssertionContext, evaluate_case_assertions
-from quantdiff.backends import BackendRequest, InferenceBackend, create_backend
-from quantdiff.models import (
+from llmcmp.assertions import AssertionContext, evaluate_case_assertions
+from llmcmp.backends import BackendRequest, InferenceBackend, create_backend
+from llmcmp.models import (
     CaseRunResult,
     CaseSummary,
     EvalSuite,

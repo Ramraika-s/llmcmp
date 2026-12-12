@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff Pydantic v2 contracts and package metadata."""
+"""Unit tests for llmcmp Pydantic v2 contracts and package metadata."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from quantdiff import __version__
-from quantdiff.models import (
+from llmcmp import __version__
+from llmcmp.models import (
     AssertionOutcome,
     BackendKind,
     CaseDiff,
@@ -312,7 +312,7 @@ def test_execution_and_comparison_contracts() -> None:
 
 def test_package_metadata_license_and_version() -> None:
     """Verify installed package metadata exposes Apache-2.0 and LICENSE/NOTICE files."""
-    meta = importlib_metadata.metadata("quantdiff")
+    meta = importlib_metadata.metadata("llmcmp")
     assert meta["Version"] == __version__
     assert meta["License-Expression"] == "Apache-2.0"
     license_files = meta.get_all("License-File") or []

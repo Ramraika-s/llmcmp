@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.report."""
+"""Unit tests for llmcmp.report."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from quantdiff.models import (
+from llmcmp.models import (
     AssertionOutcome,
     BackendKind,
     CaseDiff,
@@ -20,7 +20,7 @@ from quantdiff.models import (
     RunTimings,
     SuiteRunReport,
 )
-from quantdiff.report import (
+from llmcmp.report import (
     export_comparison_html,
     export_comparison_markdown,
     export_report_json,
@@ -182,8 +182,8 @@ def test_render_suite_and_comparison_reports_to_console() -> None:
     assert "case-regressed" in comp_out
     assert "+25.0%" in comp_out
     assert "-50 ms" in comp_out
-    assert "IMPROVEMENT" in comp_out
-    assert "REGRESSION" in comp_out
+    assert "▲ IMPR" in comp_out
+    assert "▼ REGR" in comp_out
     assert "[json_schema] Invalid JSON" in comp_out
 
 
@@ -305,3 +305,86 @@ def test_html_exporters_are_self_contained_and_escape_xss() -> None:
     assert "REGRESSION" in comp_html
     assert "-20.0%" in comp_html
     assert "+50 ms" in comp_html
+    assert '<span class="badge badge-fail">1 reg</span>' in comp_html
+    assert '<span class="badge badge-neutral">0 imp</span>' in comp_html
+
+
+def test_narrow_80_col_comparison_table_and_zero_reg_badge() -> None:
+    """Narrow 80-col terminal table does not clip json-01 and HTML uses badge-pass for 0 reg."""
+    base = ModelTarget(
+        backend=BackendKind.OLLAMA,
+        model="q8",
+        base_url="http://127.0.0.1:11434",
+        alias="q8",
+    )
+    cand = ModelTarget(
+        backend=BackendKind.OLLAMA,
+        model="q4",
+        base_url="http://127.0.0.1:11434",
+        alias="q4",
+    )
+    diffs = [
+        CaseDiff(
+            case_id="json-01",
+            status=DiffStatus.UNCHANGED_PASS,
+            baseline_passed=True,
+            candidate_passed=True,
+            baseline_pass_rate=1.0,
+            candidate_pass_rate=1.0,
+            baseline_tps=10.0,
+            candidate_tps=15.9,
+            tps_delta_pct=59.0,
+            baseline_ttft_ms=100.0,
+            candidate_ttft_ms=80.0,
+            ttft_delta_ms=-20.0,
+        ),
+        CaseDiff(
+            case_id="tool-01",
+            status=DiffStatus.IMPROVEMENT,
+            baseline_passed=False,
+            candidate_passed=True,
+            baseline_pass_rate=0.0,
+            candidate_pass_rate=1.0,
+            baseline_tps=12.0,
+            candidate_tps=14.0,
+            tps_delta_pct=16.7,
+            baseline_ttft_ms=120.0,
+            candidate_ttft_ms=110.0,
+            ttft_delta_ms=-10.0,
+        ),
+    ]
+    zero_reg_report = ComparisonReport(
+        suite="narrow-suite",
+        baseline_target=base,
+        candidate_target=cand,
+        runs_per_case=1,
+        case_diffs=diffs,
+        baseline_pass_rate=0.5,
+        candidate_pass_rate=1.0,
+        pass_rate_delta=0.5,
+        regressions=0,
+        improvements=1,
+        unchanged_pass=1,
+        baseline_median_tps=11.0,
+        candidate_median_tps=15.0,
+        tps_delta_pct=36.4,
+        baseline_median_ttft_ms=110.0,
+        candidate_median_ttft_ms=95.0,
+        ttft_delta_ms=-15.0,
+    )
+
+    buf = StringIO()
+    render_comparison_report(
+        zero_reg_report,
+        console=Console(file=buf, width=80, force_terminal=False),
+    )
+    rendered = buf.getvalue()
+    assert "json-01" in rendered
+    assert "json-…" not in rendered
+    assert "= PASS" in rendered
+    assert "▲ IMPR" in rendered
+    assert "10.0 → 15.9" in rendered
+
+    html_out = export_comparison_html(zero_reg_report)
+    assert '<span class="badge badge-pass">0 reg</span>' in html_out
+    assert '<span class="badge badge-pass">1 imp</span>' in html_out

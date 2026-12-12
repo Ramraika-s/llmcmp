@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from quantdiff.assertions.base import AssertionContext, register_assertion
-from quantdiff.models import AssertionOutcome, PerformanceAssertion, RunResult
+from llmcmp.assertions.base import AssertionContext, register_assertion
+from llmcmp.models import AssertionOutcome, PerformanceAssertion, RunResult
 
 
 @register_assertion("performance")

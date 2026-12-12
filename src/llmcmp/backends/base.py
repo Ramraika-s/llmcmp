@@ -8,7 +8,7 @@ from typing import Any, Protocol
 import httpx
 from pydantic import Field
 
-from quantdiff.models import (
+from llmcmp.models import (
     BackendKind,
     GenerationParams,
     ModelTarget,
@@ -133,31 +133,59 @@ def make_error_result(error: str, total_ms: float) -> RunResult:
     )
 
 
-async def format_http_status_error(exc: httpx.HTTPStatusError, max_chars: int = 300) -> str:
+def _extract_error_detail(raw_body: str) -> str:
+    """Extract a concise error message from Ollama/OpenAI JSON error payloads."""
+    cleaned = raw_body.strip()
+    if not cleaned:
+        return ""
+    try:
+        decoded = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return cleaned
+
+    if isinstance(decoded, dict) and "error" in decoded:
+        err_val = decoded["error"]
+        if isinstance(err_val, str) and err_val.strip():
+            return err_val.strip()
+        if isinstance(err_val, dict):
+            msg = err_val.get("message")
+            if isinstance(msg, str) and msg.strip():
+                return msg.strip()
+    return cleaned
+
+
+async def format_http_status_error(exc: httpx.HTTPStatusError, max_chars: int = 200) -> str:
     """Safely read and format an HTTPStatusError from a streaming response."""
     status = exc.response.status_code
+    body = ""
     try:
-        await exc.response.aread()
+        if not exc.response.is_closed:
+            await exc.response.aread()
         body = exc.response.text.strip()
     except Exception:
-        body = ""
-    if len(body) > max_chars:
-        body = f"{body[:max_chars]}..."
-    return f"HTTP {status}: {body}" if body else f"HTTP {status}"
+        try:
+            body = exc.response.text.strip()
+        except Exception:
+            body = ""
+
+    detail = _extract_error_detail(body)
+    if len(detail) > max_chars:
+        detail = f"{detail[:max_chars]}..."
+    return f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
 
 
 def create_backend(kind: BackendKind, client: httpx.AsyncClient) -> InferenceBackend:
     """Instantiate the inference backend adapter bound to a shared httpx.AsyncClient."""
     if kind == BackendKind.OPENAI_COMPAT:
-        from quantdiff.backends.openai_compat import OpenAICompatBackend
+        from llmcmp.backends.openai_compat import OpenAICompatBackend
 
         return OpenAICompatBackend(client)
     if kind == BackendKind.LLAMACPP:
-        from quantdiff.backends.llamacpp import LlamaCppBackend
+        from llmcmp.backends.llamacpp import LlamaCppBackend
 
         return LlamaCppBackend(client)
     if kind == BackendKind.OLLAMA:
-        from quantdiff.backends.ollama import OllamaBackend
+        from llmcmp.backends.ollama import OllamaBackend
 
         return OllamaBackend(client)
     raise ValueError(f"Unsupported backend kind: {kind}")

@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.runner using fake backends and respx."""
+"""Unit tests for llmcmp.runner using fake backends and respx."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import httpx
 import pytest
 import respx
 
-from quantdiff.backends import BackendRequest
-from quantdiff.models import (
+from llmcmp.backends import BackendRequest
+from llmcmp.models import (
     BackendKind,
     CaseSummary,
     ContainsAssertion,
@@ -20,8 +20,8 @@ from quantdiff.models import (
     RunResult,
     RunTimings,
 )
-from quantdiff.models import TestCase as EvalCase
-from quantdiff.runner import resolve_case_params, run_comparison, run_suite
+from llmcmp.models import TestCase as EvalCase
+from llmcmp.runner import resolve_case_params, run_comparison, run_suite
 
 
 def _make_target(alias: str = "local", model: str = "qwen-7b") -> ModelTarget:

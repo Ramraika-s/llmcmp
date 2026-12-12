@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from quantdiff.assertions.base import AssertionContext, register_assertion
-from quantdiff.models import (
+from llmcmp.assertions.base import AssertionContext, register_assertion
+from llmcmp.models import (
     AssertionOutcome,
     ContainsAssertion,
     NotContainsAssertion,

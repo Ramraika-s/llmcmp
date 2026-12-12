@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from quantdiff.models import AssertionOutcome, AssertionSpec, ModelTarget, RunResult, TestCase
+from llmcmp.models import AssertionOutcome, AssertionSpec, ModelTarget, RunResult, TestCase
 
 if TYPE_CHECKING:
-    from quantdiff.backends.base import InferenceBackend
+    from llmcmp.backends.base import InferenceBackend
 
 
 class UnknownAssertionError(LookupError):

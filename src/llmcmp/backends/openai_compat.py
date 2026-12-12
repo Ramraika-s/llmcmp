@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from quantdiff.backends.base import (
+from llmcmp.backends.base import (
     BackendRequest,
     build_chat_completions_url,
     build_messages,
@@ -20,7 +20,7 @@ from quantdiff.backends.base import (
     parse_tool_arguments,
     resolve_system_prompt,
 )
-from quantdiff.models import ModelTarget, RunResult, RunTimings, ToolCall
+from llmcmp.models import ModelTarget, RunResult, RunTimings, ToolCall
 
 
 class OpenAICompatBackend:
@@ -89,6 +89,8 @@ class OpenAICompatBackend:
                 headers=headers,
                 timeout=request.params.timeout_s,
             ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
                 response.raise_for_status()
                 async for raw_line in response.aiter_lines():
                     line = raw_line.strip()

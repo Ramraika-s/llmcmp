@@ -14,11 +14,11 @@ ollama pull llama3.2:3b-instruct-q4_K_M
 Run the 25-case core benchmark and export Markdown + self-contained HTML reports:
 
 ```bash
-qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
+lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
   --suite examples/quant-bench/eval.yaml \
   --out diff.md
 
-qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
+lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
   --suite examples/quant-bench/eval.yaml \
   --out diff.html
 ```
@@ -28,7 +28,7 @@ qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
 Start `llama-server` instances (either on two ports, or sequentially using the same port):
 
 ```bash
-qd compare llamacpp:q8@http://127.0.0.1:8080 llamacpp:q4@http://127.0.0.1:8081 \
+lcmp compare llamacpp:q8@http://127.0.0.1:8080 llamacpp:q4@http://127.0.0.1:8081 \
   --suite examples/quant-bench/eval.yaml \
   --out diff.html
 ```
@@ -38,7 +38,7 @@ qd compare llamacpp:q8@http://127.0.0.1:8080 llamacpp:q4@http://127.0.0.1:8081 \
 `eval_judge.yaml` defaults to `ollama:llama3.1:8b` as the judge, or you can override it with `--judge`:
 
 ```bash
-qd run ollama:llama3.2:3b-instruct-q4_K_M \
+lcmp run ollama:llama3.2:3b-instruct-q4_K_M \
   --suite examples/quant-bench/eval_judge.yaml \
   --judge ollama:llama3.1:8b \
   --out judge-report.html

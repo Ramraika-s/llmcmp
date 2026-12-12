@@ -1,36 +1,36 @@
-# quantdiff
+# llmcmp
 
-**Pytest for Local AI** — fast regression testing and quantization diffing (`quantdiff` / `qd`) for local LLMs.
+**Pytest for Local AI** — fast regression testing and quantization diffing (`llmcmp` / `lcmp`) for local LLMs.
 
 Catch JSON schema drift, broken tool calling, instruction regressions, and TPS/TTFT latency changes when moving between quantizations (e.g. `Q8_0` vs `Q4_K_M`), model updates, or inference engines.
 
 ## Install
 
 ```bash
-uvx quantdiff --version
+uvx llmcmp --version
 # or install globally
-uv tool install quantdiff
+uv tool install llmcmp
 # or with pip
-pip install quantdiff
+pip install llmcmp
 ```
 
 ## 30-Second Quickstart
 
 ```bash
 # 1. Scaffold starter eval.yaml + schemas.py
-qd init
+lcmp init
 
 # 2. Run against a single local model
-qd run ollama:llama3.2:3b
+lcmp run ollama:llama3.2:3b
 
 # 3. Compare baseline vs quantized candidate and export a standalone HTML report
-qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M --out diff.html
+lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M --out diff.html
 ```
 
 ### Example Comparison Output
 
 ```text
-╭────────────────────────────── quantdiff compare ───────────────────────────────╮
+╭────────────────────────────── llmcmp compare ───────────────────────────────╮
 │ Suite: quant-bench-core  |  Runs/case: 1                                       │
 │ Baseline: ollama-q8 (100.0%)  →  Candidate: ollama-q4 (88.0%)                  │
 │ Regressions: 3  |  Improvements: 0  |  TPS Δ: +38.4%  |  TTFT Δ: -22 ms        │
@@ -77,7 +77,7 @@ qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M -
 Try the 25-case quantization benchmark in [examples/quant-bench/](examples/quant-bench/README.md):
 
 ```bash
-qd compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
+lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
   --suite examples/quant-bench/eval.yaml \
   --out diff.html
 ```

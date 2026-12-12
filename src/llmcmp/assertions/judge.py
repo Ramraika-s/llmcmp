@@ -6,9 +6,9 @@ import json
 import math
 import re
 
-from quantdiff.assertions.base import AssertionContext, register_assertion
-from quantdiff.backends.base import BackendRequest
-from quantdiff.models import AssertionOutcome, GenerationParams, LlmJudgeAssertion, RunResult
+from llmcmp.assertions.base import AssertionContext, register_assertion
+from llmcmp.backends.base import BackendRequest
+from llmcmp.models import AssertionOutcome, GenerationParams, LlmJudgeAssertion, RunResult
 
 _JUDGE_SYSTEM_PROMPT = (
     "You are a strict, objective evaluator grading a candidate AI model's response against "

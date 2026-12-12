@@ -1,4 +1,4 @@
-"""Unit tests for quantdiff.assertions (registry, text, schema, perf)."""
+"""Unit tests for llmcmp.assertions (registry, text, schema, perf)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel
 
-import quantdiff.assertions.base as assertions_base
-from quantdiff.assertions import (
+import llmcmp.assertions.base as assertions_base
+from llmcmp.assertions import (
     AssertionContext,
     UnknownAssertionError,
     evaluate_assertion,
@@ -17,7 +17,7 @@ from quantdiff.assertions import (
     get_registered_assertions,
     register_assertion,
 )
-from quantdiff.models import (
+from llmcmp.models import (
     AssertionOutcome,
     ContainsAssertion,
     JsonSchemaAssertion,

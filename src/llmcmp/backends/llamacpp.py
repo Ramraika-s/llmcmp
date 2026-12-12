@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from quantdiff.backends.openai_compat import OpenAICompatBackend
-from quantdiff.models import RunTimings
+from llmcmp.backends.openai_compat import OpenAICompatBackend
+from llmcmp.models import RunTimings
 
 
 class LlamaCppBackend(OpenAICompatBackend):

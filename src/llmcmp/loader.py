@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from quantdiff.models import BackendKind, EvalSuite, JsonSchemaAssertion, ModelTarget
+from llmcmp.models import BackendKind, EvalSuite, JsonSchemaAssertion, ModelTarget
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_LLAMACPP_URL = "http://127.0.0.1:8080"
@@ -206,7 +206,7 @@ def resolve_schema(schema_ref: str, base_dir: Path | None = None) -> type[BaseMo
             )
 
         digest = hashlib.sha256(str(resolved_path).encode("utf-8")).hexdigest()[:12]
-        mod_name = f"_quantdiff_schema_{digest}"
+        mod_name = f"_llmcmp_schema_{digest}"
         module = sys.modules.get(mod_name)
         if module is None:
             spec = importlib.util.spec_from_file_location(mod_name, resolved_path)

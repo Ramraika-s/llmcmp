@@ -10,7 +10,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from quantdiff.models import (
+from llmcmp.models import (
     CaseSummary,
     ComparisonReport,
     DiffStatus,
@@ -28,6 +28,11 @@ def _fmt_pass_rate(rate: float, runs_per_case: int) -> str:
 def _fmt_tps(tps: float | None) -> str:
     """Format tokens/sec metric."""
     return f"{tps:.1f} tok/s" if tps is not None else "—"
+
+
+def _fmt_tps_num(tps: float | None) -> str:
+    """Format compact numeric tokens/sec value without unit suffix."""
+    return f"{tps:.1f}" if tps is not None else "—"
 
 
 def _fmt_ms(ms: float | None) -> str:
@@ -81,10 +86,10 @@ def _styled_ttft_delta(delta: float | None) -> Text:
 
 def _styled_diff_status(status: DiffStatus) -> Text:
     styles = {
-        DiffStatus.REGRESSION: ("REGRESSION", "bold red"),
-        DiffStatus.IMPROVEMENT: ("IMPROVEMENT", "bold green"),
-        DiffStatus.UNCHANGED_PASS: ("UNCHANGED_PASS", "green"),
-        DiffStatus.UNCHANGED_FAIL: ("UNCHANGED_FAIL", "yellow"),
+        DiffStatus.REGRESSION: ("▼ REGR", "bold red"),
+        DiffStatus.IMPROVEMENT: ("▲ IMPR", "bold green"),
+        DiffStatus.UNCHANGED_PASS: ("= PASS", "green"),
+        DiffStatus.UNCHANGED_FAIL: ("= FAIL", "yellow"),
     }
     label, style = styles[status]
     return Text(label, style=style)
@@ -102,7 +107,7 @@ def render_suite_report(report: SuiteRunReport, *, console: Console | None = Non
         f"[bold]Median TPS:[/bold] {_fmt_tps(report.median_tps)}  |  "
         f"[bold]Median TTFT:[/bold] {_fmt_ms(report.median_ttft_ms)}"
     )
-    out.print(Panel(summary_line, title="quantdiff run", expand=False))
+    out.print(Panel(summary_line, title="llmcmp run", expand=False))
 
     table = Table(show_header=True, header_style="bold")
     table.add_column("Case")
@@ -149,21 +154,21 @@ def render_comparison_report(
         f"[bold]TPS Δ:[/bold] {_fmt_pct_delta(comparison.tps_delta_pct)}  |  "
         f"[bold]TTFT Δ:[/bold] {_fmt_ms_delta(comparison.ttft_delta_ms)}"
     )
-    out.print(Panel(header, title="quantdiff compare", expand=False))
+    out.print(Panel(header, title="llmcmp compare", expand=False))
 
     table = Table(show_header=True, header_style="bold")
-    table.add_column("Case")
-    table.add_column("Baseline")
-    table.add_column("Candidate")
-    table.add_column("Diff")
-    table.add_column("TPS (Base -> Cand)", justify="right")
-    table.add_column("TPS Δ", justify="right")
-    table.add_column("TTFT Δ", justify="right")
+    table.add_column("Case", no_wrap=True)
+    table.add_column("Baseline", no_wrap=True)
+    table.add_column("Candidate", no_wrap=True)
+    table.add_column("Diff", no_wrap=True)
+    table.add_column("TPS (tok/s)", justify="right", no_wrap=True)
+    table.add_column("TPS Δ", justify="right", no_wrap=True)
+    table.add_column("TTFT Δ", justify="right", no_wrap=True)
 
     for diff in comparison.case_diffs:
         base_str = _fmt_pass_rate(diff.baseline_pass_rate, comparison.runs_per_case)
         cand_str = _fmt_pass_rate(diff.candidate_pass_rate, comparison.runs_per_case)
-        tps_pair = f"{_fmt_tps(diff.baseline_tps)} -> {_fmt_tps(diff.candidate_tps)}"
+        tps_pair = f"{_fmt_tps_num(diff.baseline_tps)} → {_fmt_tps_num(diff.candidate_tps)}"
         table.add_row(
             diff.case_id,
             Text(base_str, style="green" if diff.baseline_passed else "red"),
@@ -188,7 +193,7 @@ def render_comparison_report(
 def export_suite_markdown(report: SuiteRunReport) -> str:
     """Export a SuiteRunReport as GitHub-flavored Markdown."""
     lines = [
-        f"# quantdiff Run Report: `{report.suite}`",
+        f"# llmcmp Run Report: `{report.suite}`",
         "",
         f"- **Target:** `{report.target.display_name}`",
         f"- **Runs per case:** {report.runs_per_case}",
@@ -216,7 +221,7 @@ def export_suite_markdown(report: SuiteRunReport) -> str:
 def export_comparison_markdown(comparison: ComparisonReport) -> str:
     """Export a ComparisonReport as GitHub-flavored Markdown."""
     lines = [
-        f"# quantdiff Comparison: `{comparison.suite}`",
+        f"# llmcmp Comparison: `{comparison.suite}`",
         "",
         f"- **Baseline:** `{comparison.baseline_target.display_name}` "
         f"({comparison.baseline_pass_rate * 100:.1f}%)",
@@ -354,6 +359,7 @@ tr:last-child td { border-bottom: none; }
 .badge-pass { background: var(--pass-bg); color: var(--pass-fg); }
 .badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
 .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.badge-neutral { background: var(--border); color: var(--muted); }
 .delta-pos { color: var(--pass-fg); font-weight: 600; }
 .delta-neg { color: var(--fail-fg); font-weight: 600; }
 .delta-zero { color: var(--muted); }
@@ -456,7 +462,7 @@ def export_suite_html(report: SuiteRunReport) -> str:
     )
     subtitle = f"Target: {report.target.display_name} · Started: {report.started_at.isoformat()}"
     return _html_document(
-        f"quantdiff Run: {report.suite}", subtitle, cards + table_html + failures_html
+        f"llmcmp Run: {report.suite}", subtitle, cards + table_html + failures_html
     )
 
 
@@ -477,6 +483,9 @@ def export_comparison_html(comparison: ComparisonReport) -> str:
     tps_delta_html = _html_delta_span(_fmt_pct_delta(comparison.tps_delta_pct), favorable=tps_fav)
     ttft_delta_html = _html_delta_span(_fmt_ms_delta(comparison.ttft_delta_ms), favorable=ttft_fav)
 
+    reg_badge_cls = "badge-fail" if comparison.regressions > 0 else "badge-pass"
+    imp_badge_cls = "badge-pass" if comparison.improvements > 0 else "badge-neutral"
+
     cards = (
         '<div class="cards">'
         f'<div class="card"><div class="label">Baseline</div>'
@@ -486,8 +495,10 @@ def export_comparison_html(comparison: ComparisonReport) -> str:
         f'<div class="value">{_esc(comparison.candidate_target.display_name)} '
         f"({comparison.candidate_pass_rate * 100:.1f}%, {pass_delta_pct:+.1f}%)</div></div>"
         f'<div class="card"><div class="label">Regressions / Improvements</div>'
-        f'<div class="value"><span class="badge badge-fail">{comparison.regressions} reg</span> '
-        f'<span class="badge badge-pass">{comparison.improvements} imp</span></div></div>'
+        f'<div class="value"><span class="badge {reg_badge_cls}">'
+        f"{comparison.regressions} reg</span> "
+        f'<span class="badge {imp_badge_cls}">'
+        f"{comparison.improvements} imp</span></div></div>"
         f'<div class="card"><div class="label">Median TPS</div>'
         f'<div class="value">{_esc(_fmt_tps(comparison.candidate_median_tps))} '
         f"({tps_delta_html})</div></div>"
@@ -562,7 +573,7 @@ def export_comparison_html(comparison: ComparisonReport) -> str:
         f"{comparison.candidate_target.display_name} · Runs/case: {comparison.runs_per_case}"
     )
     return _html_document(
-        f"quantdiff Comparison: {comparison.suite}",
+        f"llmcmp Comparison: {comparison.suite}",
         subtitle,
         cards + table_html + failures_html,
     )
