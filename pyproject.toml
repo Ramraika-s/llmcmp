@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llmcmp"
-version = "0.3.0a1"
+version = "0.3.0"
 description = "Pytest for Local AI — fast regression testing and quantization diffing CLI"
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,11 +32,18 @@ classifiers = [
 ]
 dependencies = [
     "httpx>=0.27,<1.0",
+    "pillow>=10.1,<12.0",
     "pydantic>=2.7,<3.0",
     "pyyaml>=6.0,<7.0",
     "rich>=13.7,<15.0",
     "typer>=0.12,<1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Ramraika-s/llmcmp"
+Repository = "https://github.com/Ramraika-s/llmcmp"
+Issues = "https://github.com/Ramraika-s/llmcmp/issues"
+Changelog = "https://github.com/Ramraika-s/llmcmp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 llmcmp = "llmcmp.cli:app"

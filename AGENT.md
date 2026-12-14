@@ -19,12 +19,13 @@ Engineering rules and architecture contract for `llmcmp`.
 - `src/llmcmp/runner.py` — warm-up pass + `asyncio.Semaphore` concurrency control
 - `src/llmcmp/diff.py` — baseline vs candidate regression and latency deltas
 - `src/llmcmp/report.py` — Rich terminal table + Markdown/HTML export
-- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`)
+- `src/llmcmp/card.py` — social-ready SVG and 2x Retina PNG scorecards (`Pillow`)
+- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`, `render`)
 
 ## Hard Guardrails
 
 - **Strict phase scope:** Modify or create only files requested in the active phase prompt. Do not refactor unrelated modules or invent future features early.
-- **Zero bloat:** Never add third-party runtime dependencies without explicit approval.
+- **Zero bloat:** Never add third-party runtime dependencies without explicit approval (`pillow>=10.1,<12.0` is explicitly approved for PNG scorecard exports in `card.py`).
 - **Shared HTTP lifecycle:** All backends must accept and share a single injected `httpx.AsyncClient` rather than instantiating clients per request.
 - **Explicit over implicit:** Reject unknown config keys (`extra="forbid"`), avoid silent fallbacks, and preserve Apache-2.0 `LICENSE` and `NOTICE`.
 - **Testing:** Mock all network streams with `respx`; no flaky live-server calls inside default `pytest`.
@@ -42,4 +43,4 @@ uv run pytest -v
 ## Git & Versioning Convention
 
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
-- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`).
+- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`, `v0.3.0`).

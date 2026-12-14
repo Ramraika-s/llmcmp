@@ -20,12 +20,19 @@ pip install llmcmp
 # 1. Scaffold starter eval.yaml + schemas.py
 lcmp init
 
-# 2. Run against a single local model
+# 2. Run against a single local model (with automatic pre-flight server & model checks)
 lcmp run ollama:llama3.2:3b
 
-# 3. Compare baseline vs quantized candidate and export a standalone HTML report
-lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M --out diff.html
+# 3. Compare baseline vs quantized candidate and export multiple report formats at once
+lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
+  -o diff.md -o diff.html -o card.png -o report.json
+
+# 4. Re-render or convert a saved JSON report offline (no inference server required)
+lcmp render report.json
+lcmp render report.json -o card.png -o card.svg
 ```
+
+Pass `--no-preflight` on `lcmp run` or `lcmp compare` to skip pre-flight server health and model availability probes.
 
 ### Example Comparison Output
 
@@ -35,13 +42,13 @@ lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M
 │ Baseline: ollama-q8 (100.0%)  →  Candidate: ollama-q4 (88.0%)                  │
 │ Regressions: 3  |  Improvements: 0  |  TPS Δ: +38.4%  |  TTFT Δ: -22 ms        │
 ╰────────────────────────────────────────────────────────────────────────────────╯
-┏━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━┓
-┃ Case    ┃ Baseline ┃ Candidate ┃ Diff           ┃       TPS (Base -> Cand) ┃  TPS Δ ┃ TTFT Δ ┃
-┡━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━┩
-│ json-01 │ PASS     │ PASS      │ UNCHANGED_PASS │ 42.1 tok/s -> 58.3 tok/s │ +38.5% │ -18 ms │
-│ json-05 │ PASS     │ FAIL      │ REGRESSION     │ 41.8 tok/s -> 57.9 tok/s │ +38.5% │ -25 ms │
-│ tool-02 │ PASS     │ PASS      │ UNCHANGED_PASS │ 43.0 tok/s -> 59.1 tok/s │ +37.4% │ -21 ms │
-└─────────┴──────────┴───────────┴────────────────┴──────────────────────────┴────────┴────────┘
+┏━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━┓
+┃ Case    ┃ Baseline ┃ Candidate ┃ Diff   ┃ TPS (tok/s) ┃  TPS Δ ┃ TTFT Δ ┃
+┡━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━┩
+│ json-01 │ PASS     │ PASS      │ = PASS │ 42.1 → 58.3 │ +38.5% │ -18 ms │
+│ json-05 │ PASS     │ FAIL      │ ▼ REGR │ 41.8 → 57.9 │ +38.5% │ -25 ms │
+│ tool-02 │ PASS     │ PASS      │ = PASS │ 43.0 → 59.1 │ +37.4% │ -21 ms │
+└─────────┴──────────┴───────────┴────────┴─────────────┴────────┴────────┘
 ```
 
 ## Supported Backends
@@ -66,11 +73,17 @@ lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M
 
 ## Report Formats & Exit Codes
 
-- **Exports:** Rich terminal tables (stdout), GitHub-flavored Markdown (`.md`), self-contained HTML5 (`.html` / `.htm`), and structured JSON (`.json`).
+- **Exports (repeatable `-o` / `--out`):**
+  - Rich terminal tables (stdout, or via `lcmp render report.json`)
+  - GitHub-flavored Markdown (`.md`, default)
+  - Self-contained HTML5 (`.html` / `.htm`)
+  - Social-ready dark-slate vector scorecards (`.svg`)
+  - 2x Retina 1600px PNG scorecards (`.png`, powered by `Pillow`)
+  - Structured JSON (`.json`, compatible with offline `lcmp render`)
 - **Exit Codes:**
-  - `0` — All assertions passed (or zero regressions in `compare`)
+  - `0` — All assertions passed (or zero regressions in `compare`, or valid `render`)
   - `1` — Assertion failure in `run`, or regression in `compare` (or any candidate failure with `--strict`)
-  - `2` — Configuration, target, schema, or pre-flight validation error
+  - `2` — Configuration, target, schema, pre-flight, or report JSON validation error
 
 ## Benchmark Suite (`examples/quant-bench`)
 
@@ -79,7 +92,7 @@ Try the 25-case quantization benchmark in [examples/quant-bench/](examples/quant
 ```bash
 lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
   --suite examples/quant-bench/eval.yaml \
-  --out diff.html
+  -o diff.html -o card.png -o report.json
 ```
 
 ## Development

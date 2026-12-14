@@ -2,13 +2,17 @@
 
 All notable changes to `llmcmp` are documented in this file.
 
-## [0.3.0a1] - 2026-12-13
+## [0.3.0] - 2026-12-15
 
 ### Changed
 - Renamed package and CLI from `quantdiff` (`qd`) to `llmcmp` (`lcmp`).
+- Added `[project.urls]` PyPI metadata (`Homepage`, `Repository`, `Issues`, `Changelog`) and `"pillow>=10.1,<12.0"` dependency in `pyproject.toml`.
 
 ### Added
 - Fast pre-flight server health and model availability checks (`src/llmcmp/preflight.py`) wired into `lcmp run` and `lcmp compare` (with `--no-preflight` opt-out).
+- Social-ready dark-slate `.svg` and 2x Retina 1600px `.png` scorecard exporters (`src/llmcmp/card.py`) wired into `--out` / `-o`.
+- Offline `lcmp render <report.json>` command to render Rich terminal tables or export `.md`, `.html`, `.svg`, `.png`, and `.json` without contacting any inference server.
+- PyPI Trusted Publishing release workflow (`.github/workflows/release.yml`) with tag-to-version verification.
 
 ## [0.2.1] - 2026-12-12
 

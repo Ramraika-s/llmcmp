@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape as escape_markup
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 
 from llmcmp import __version__
 from llmcmp.assertions import UnknownAssertionError
+from llmcmp.card import (
+    export_comparison_png,
+    export_comparison_svg,
+    export_suite_png,
+    export_suite_svg,
+    write_binary_file,
+)
 from llmcmp.diff import compare_reports
 from llmcmp.loader import (
     ConfigLoadError,
@@ -22,7 +31,7 @@ from llmcmp.loader import (
     resolve_suite_schemas,
     resolve_target,
 )
-from llmcmp.models import CaseSummary, ModelTarget
+from llmcmp.models import CaseSummary, ComparisonReport, ModelTarget, SuiteRunReport
 from llmcmp.preflight import PreflightCheckResult, run_preflight
 from llmcmp.report import (
     export_comparison_html,
@@ -152,6 +161,41 @@ def _run_cli_preflight(targets: Sequence[ModelTarget], err: Console) -> None:
         raise typer.Exit(EXIT_ERROR)
 
 
+def _write_exports(
+    report: SuiteRunReport | ComparisonReport,
+    out_paths: Sequence[Path],
+    err: Console,
+    *,
+    label: str = "report",
+) -> None:
+    is_comparison = isinstance(report, ComparisonReport)
+    for out_path in out_paths:
+        suffix = out_path.suffix.lower()
+        if suffix == ".json":
+            write_report_file(out_path, export_report_json(report))
+        elif suffix in {".html", ".htm"}:
+            html_content = (
+                export_comparison_html(report) if is_comparison else export_suite_html(report)
+            )
+            write_report_file(out_path, html_content)
+        elif suffix == ".svg":
+            svg_content = (
+                export_comparison_svg(report) if is_comparison else export_suite_svg(report)
+            )
+            write_report_file(out_path, svg_content)
+        elif suffix == ".png":
+            png_bytes = export_comparison_png(report) if is_comparison else export_suite_png(report)
+            write_binary_file(out_path, png_bytes)
+        else:
+            md_content = (
+                export_comparison_markdown(report)
+                if is_comparison
+                else export_suite_markdown(report)
+            )
+            write_report_file(out_path, md_content)
+        err.print(f"Saved {label} to {out_path}")
+
+
 @app.command()
 def init(
     directory: Annotated[
@@ -215,7 +259,7 @@ def run(
         typer.Option(
             "--out",
             "-o",
-            help="Write report to file (repeatable): Markdown (default), .html, or .json.",
+            help="Write report to file (repeatable): .md (default), .html, .svg, .png, or .json.",
         ),
     ] = None,
 ) -> None:
@@ -286,17 +330,7 @@ def run(
             raise typer.Exit(EXIT_ERROR) from exc
 
     render_suite_report(report)
-
-    for out_path in out or []:
-        suffix = out_path.suffix.lower()
-        if suffix == ".json":
-            content = export_report_json(report)
-        elif suffix in {".html", ".htm"}:
-            content = export_suite_html(report)
-        else:
-            content = export_suite_markdown(report)
-        write_report_file(out_path, content)
-        err.print(f"Saved report to {out_path}")
+    _write_exports(report, out or [], err, label="report")
 
     raise typer.Exit(EXIT_OK if report.pass_rate == 1.0 else EXIT_FAILED)
 
@@ -340,7 +374,10 @@ def compare(
         typer.Option(
             "--out",
             "-o",
-            help="Write diff report to file (repeatable): Markdown (default), .html, or .json.",
+            help=(
+                "Write diff report to file (repeatable): "
+                ".md (default), .html, .svg, .png, or .json."
+            ),
         ),
     ] = None,
     strict: Annotated[
@@ -427,20 +464,60 @@ def compare(
 
     comparison = compare_reports(base_report, cand_report)
     render_comparison_report(comparison)
-
-    for out_path in out or []:
-        suffix = out_path.suffix.lower()
-        if suffix == ".json":
-            content = export_report_json(comparison)
-        elif suffix in {".html", ".htm"}:
-            content = export_comparison_html(comparison)
-        else:
-            content = export_comparison_markdown(comparison)
-        write_report_file(out_path, content)
-        err.print(f"Saved comparison report to {out_path}")
+    _write_exports(comparison, out or [], err, label="comparison report")
 
     failed = comparison.regressions > 0 or (strict and cand_report.pass_rate < 1.0)
     raise typer.Exit(EXIT_FAILED if failed else EXIT_OK)
+
+
+@app.command()
+def render(
+    report_json: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to a saved llmcmp JSON report (SuiteRunReport or ComparisonReport)."
+        ),
+    ],
+    out: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--out",
+            "-o",
+            help="Write report to file (repeatable): .md (default), .html, .svg, .png, or .json.",
+        ),
+    ] = None,
+) -> None:
+    """Render or export a saved JSON report offline without contacting any inference server."""
+    err = _error_console()
+    try:
+        raw_text = report_json.read_text(encoding="utf-8")
+        payload = json.loads(raw_text)
+        if not isinstance(payload, dict):
+            err.print(
+                f"[red]Error:[/red] Report JSON in {escape_markup(str(report_json))} "
+                "must be a JSON object."
+            )
+            raise typer.Exit(EXIT_ERROR)
+        report: SuiteRunReport | ComparisonReport = (
+            ComparisonReport.model_validate(payload)
+            if "case_diffs" in payload
+            else SuiteRunReport.model_validate(payload)
+        )
+    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        err.print(
+            f"[red]Error:[/red] Failed to load report from "
+            f"{escape_markup(str(report_json))}: {escape_markup(str(exc))}"
+        )
+        raise typer.Exit(EXIT_ERROR) from exc
+
+    if out:
+        _write_exports(report, out, err, label="report")
+    elif isinstance(report, ComparisonReport):
+        render_comparison_report(report)
+    else:
+        render_suite_report(report)
+
+    raise typer.Exit(EXIT_OK)
 
 
 __all__ = [
@@ -450,5 +527,6 @@ __all__ = [
     "app",
     "compare",
     "init",
+    "render",
     "run",
 ]

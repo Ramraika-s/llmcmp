@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
 import httpx
 import respx
+from PIL import Image
 from typer.testing import CliRunner
 
 from llmcmp import __version__
@@ -285,10 +287,14 @@ def test_cli_repeatable_out_writes_all_formats(tmp_path: Path) -> None:
 
     run_md = tmp_path / "run.md"
     run_html = tmp_path / "run.html"
+    run_svg = tmp_path / "run.svg"
+    run_png = tmp_path / "run.png"
     run_json = tmp_path / "run.json"
 
     cmp_md = tmp_path / "cmp.md"
     cmp_html = tmp_path / "cmp.html"
+    cmp_svg = tmp_path / "cmp.svg"
+    cmp_png = tmp_path / "cmp.png"
     cmp_json = tmp_path / "cmp.json"
 
     with respx.mock(assert_all_called=True) as router:
@@ -310,6 +316,10 @@ def test_cli_repeatable_out_writes_all_formats(tmp_path: Path) -> None:
                 "-o",
                 str(run_html),
                 "-o",
+                str(run_svg),
+                "-o",
+                str(run_png),
+                "-o",
                 str(run_json),
             ],
         )
@@ -330,20 +340,138 @@ def test_cli_repeatable_out_writes_all_formats(tmp_path: Path) -> None:
                 "-o",
                 str(cmp_html),
                 "-o",
+                str(cmp_svg),
+                "-o",
+                str(cmp_png),
+                "-o",
                 str(cmp_json),
             ],
         )
         assert res_cmp.exit_code == 0
 
-    for md_path, html_path, json_path in (
-        (run_md, run_html, run_json),
-        (cmp_md, cmp_html, cmp_json),
+    for md_path, html_path, svg_path, png_path, json_path in (
+        (run_md, run_html, run_svg, run_png, run_json),
+        (cmp_md, cmp_html, cmp_svg, cmp_png, cmp_json),
     ):
         assert md_path.is_file() and "multi-out-test" in md_path.read_text(encoding="utf-8")
         assert html_path.is_file() and html_path.read_text(encoding="utf-8").startswith(
             "<!DOCTYPE html>"
         )
+        assert svg_path.is_file() and svg_path.read_text(encoding="utf-8").startswith("<svg")
+        png_bytes = png_path.read_bytes()
+        assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+        with Image.open(io.BytesIO(png_bytes)) as img:
+            assert img.width == 1600
         assert (
             json_path.is_file()
             and json.loads(json_path.read_text(encoding="utf-8"))["suite"] == "multi-out-test"
         )
+
+
+def test_cli_render_offline_suite_and_comparison(tmp_path: Path) -> None:
+    """render loads saved JSON reports offline, prints tables, exports formats, and validates."""
+    (tmp_path / "schemas.py").write_text(
+        "from pydantic import BaseModel\nclass Invoice(BaseModel):\n    vendor: str\n",
+        encoding="utf-8",
+    )
+    suite_path = tmp_path / "eval.yaml"
+    suite_path.write_text(
+        "suite: render-test\n"
+        "cases:\n"
+        "  - id: inv-1\n"
+        "    prompt: Extract\n"
+        "    assertions:\n"
+        "      - type: json_schema\n"
+        "        schema: schemas.py:Invoice\n",
+        encoding="utf-8",
+    )
+
+    suite_json = tmp_path / "suite.json"
+    cmp_json = tmp_path / "cmp.json"
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}'))
+        )
+        assert (
+            runner.invoke(
+                app,
+                [
+                    "run",
+                    "ollama:qwen",
+                    "--suite",
+                    str(suite_path),
+                    "--no-warmup",
+                    "--no-preflight",
+                    "-o",
+                    str(suite_json),
+                ],
+            ).exit_code
+            == 0
+        )
+        assert (
+            runner.invoke(
+                app,
+                [
+                    "compare",
+                    "ollama:q8",
+                    "ollama:q4",
+                    "--suite",
+                    str(suite_path),
+                    "--no-warmup",
+                    "--no-preflight",
+                    "-o",
+                    str(cmp_json),
+                ],
+            ).exit_code
+            == 0
+        )
+
+    # Terminal render without -o (no network mocks needed)
+    suite_term = runner.invoke(app, ["render", str(suite_json)])
+    assert suite_term.exit_code == 0
+    assert "render-test" in suite_term.stdout
+    assert "inv-1" in suite_term.stdout
+
+    cmp_term = runner.invoke(app, ["render", str(cmp_json)])
+    assert cmp_term.exit_code == 0
+    assert "render-test" in cmp_term.stdout
+    assert "= PASS" in cmp_term.stdout
+
+    # Multi-format offline export
+    out_dir = tmp_path / "rendered"
+    res_export = runner.invoke(
+        app,
+        [
+            "render",
+            str(cmp_json),
+            "-o",
+            str(out_dir / "card.png"),
+            "-o",
+            str(out_dir / "card.svg"),
+            "-o",
+            str(out_dir / "diff.html"),
+            "-o",
+            str(out_dir / "diff.md"),
+        ],
+    )
+    assert res_export.exit_code == 0
+    assert (out_dir / "card.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert (out_dir / "card.svg").read_text(encoding="utf-8").startswith("<svg")
+    assert (out_dir / "diff.html").read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+    assert "render-test" in (out_dir / "diff.md").read_text(encoding="utf-8")
+
+    # Error handling: missing file, malformed JSON, non-object JSON, invalid schema
+    assert runner.invoke(app, ["render", str(tmp_path / "missing.json")]).exit_code == 2
+
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not-json", encoding="utf-8")
+    assert runner.invoke(app, ["render", str(bad_json)]).exit_code == 2
+
+    array_json = tmp_path / "array.json"
+    array_json.write_text("[]", encoding="utf-8")
+    assert runner.invoke(app, ["render", str(array_json)]).exit_code == 2
+
+    invalid_model = tmp_path / "invalid_model.json"
+    invalid_model.write_text('{"foo": "bar"}', encoding="utf-8")
+    assert runner.invoke(app, ["render", str(invalid_model)]).exit_code == 2
