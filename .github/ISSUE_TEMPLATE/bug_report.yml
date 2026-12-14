@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug, regression, or unexpected error in llmcmp
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary (Expected vs. Actual Behavior)
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Paste `llmcmp --version` output, Python version, and OS.
+      placeholder: |
+        llmcmp: 0.3.0
+        Python: 3.12.x
+        OS: Linux / macOS / Windows
+    validations:
+      required: true
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Inference Backend
+      description: Which inference backend were you targeting?
+      options:
+        - Ollama
+        - llama.cpp (llama-server)
+        - OpenAI-compatible (LM Studio / vLLM / other)
+        - N/A (offline command such as init or render)
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal `eval.yaml` & Command Run
+      description: Share the smallest `eval.yaml` snippet and exact CLI command that reproduce the issue.
+      placeholder: |
+        Command: lcmp run ollama:llama3.2:3b --suite eval.yaml
+
+        eval.yaml:
+        ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Full Terminal / Pre-flight Error Output
+      description: Paste the complete terminal output or stack trace.
+      render: shell
+    validations:
+      required: true

@@ -104,6 +104,10 @@ uv run ruff format --check .
 uv run pytest -v
 ```
 
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, architecture notes, extension guides, and the PR verification checklist. All contributions are licensed under the Apache License 2.0.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
