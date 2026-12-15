@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llmcmp"
-version = "0.3.0"
+version = "0.4.0"
 description = "Pytest for Local AI — fast regression testing and quantization diffing CLI"
 readme = "README.md"
 license = "Apache-2.0"
@@ -40,7 +40,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Ramraika-s/llmcmp"
+Homepage = "https://llmcmp.shivamramraika.com/"
+"Web Viewer" = "https://llmcmp.shivamramraika.com/viewer"
 Repository = "https://github.com/Ramraika-s/llmcmp"
 Issues = "https://github.com/Ramraika-s/llmcmp/issues"
 Changelog = "https://github.com/Ramraika-s/llmcmp/blob/main/CHANGELOG.md"

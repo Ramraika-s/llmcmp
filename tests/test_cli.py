@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
 from PIL import Image
 from typer.testing import CliRunner
@@ -475,3 +476,186 @@ def test_cli_render_offline_suite_and_comparison(tmp_path: Path) -> None:
     invalid_model = tmp_path / "invalid_model.json"
     invalid_model.write_text('{"foo": "bar"}', encoding="utf-8")
     assert runner.invoke(app, ["render", str(invalid_model)]).exit_code == 2
+
+
+def test_cli_auth_login_status_logout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """auth login --token, status, whoami, and logout manage credentials cleanly."""
+    api_url = "https://mock.llmcmp.test"
+    monkeypatch.setenv("LLMCMP_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("LLMCMP_API_URL", api_url)
+    monkeypatch.delenv("LLMCMP_API_KEY", raising=False)
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get(f"{api_url}/api/auth/me").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "user_id": "u-1",
+                    "email": "cli@example.com",
+                    "organizations": [
+                        {
+                            "id": "org-1",
+                            "slug": "personal-u1",
+                            "name": "Personal",
+                            "is_personal": True,
+                            "role": "owner",
+                        }
+                    ],
+                },
+            )
+        )
+
+        res_login = runner.invoke(
+            app,
+            ["auth", "login", "--token", "lcmp_live_cli_token_123"],
+        )
+        assert res_login.exit_code == 0
+        assert "cli@example.com" in res_login.stdout
+        assert (tmp_path / "cfg" / "credentials.json").is_file()
+
+        res_status = runner.invoke(app, ["auth", "status"])
+        assert res_status.exit_code == 0
+        assert "personal-u1" in res_status.stdout
+
+        res_whoami = runner.invoke(app, ["auth", "whoami"])
+        assert res_whoami.exit_code == 0
+        assert "cli@example.com" in res_whoami.stdout
+
+    res_logout = runner.invoke(app, ["auth", "logout"])
+    assert res_logout.exit_code == 0
+    assert not (tmp_path / "cfg" / "credentials.json").exists()
+
+    res_missing = runner.invoke(app, ["auth", "status"])
+    assert res_missing.exit_code == 1
+
+
+def test_cli_init_sync_modes(tmp_path: Path) -> None:
+    """init --offline and --online write valid sync config blocks into eval.yaml."""
+    offline_dir = tmp_path / "offline"
+    res_off = runner.invoke(app, ["init", str(offline_dir), "--offline"])
+    assert res_off.exit_code == 0
+    off_suite = load_suite(offline_dir / "eval.yaml")
+    assert off_suite.sync is not None
+    assert off_suite.sync.mode == "offline"
+    assert off_suite.sync.include_outputs is False
+
+    online_dir = tmp_path / "online"
+    res_on = runner.invoke(
+        app,
+        ["init", str(online_dir), "--online", "--org", "acme-ai"],
+    )
+    assert res_on.exit_code == 0
+    on_suite = load_suite(online_dir / "eval.yaml")
+    assert on_suite.sync is not None
+    assert on_suite.sync.mode == "online"
+    assert on_suite.sync.org == "acme-ai"
+
+
+def test_cli_run_online_and_offline_sync_behavior(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run --online uploads sanitized payload; sync error warns without failing passing tests."""
+    api_url = "https://mock.llmcmp.test"
+    monkeypatch.setenv("LLMCMP_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("LLMCMP_API_URL", api_url)
+    monkeypatch.setenv("LLMCMP_API_KEY", "lcmp_live_ci_token")
+
+    (tmp_path / "schemas.py").write_text(
+        "from pydantic import BaseModel\nclass Invoice(BaseModel):\n    vendor: str\n",
+        encoding="utf-8",
+    )
+    suite_path = tmp_path / "eval.yaml"
+    suite_path.write_text(
+        "suite: cli-sync-test\n"
+        "cases:\n"
+        "  - id: inv-1\n"
+        "    prompt: Extract\n"
+        "    assertions:\n"
+        "      - type: json_schema\n"
+        "        schema: schemas.py:Invoice\n",
+        encoding="utf-8",
+    )
+
+    uploaded_bodies: list[dict[str, object]] = []
+
+    def _capture_upload(request: httpx.Request) -> httpx.Response:
+        uploaded_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            201,
+            json={
+                "id": "run-99",
+                "org_slug": "personal-u1",
+                "project_slug": "cli-sync-test",
+                "url": f"{api_url}/dashboard/personal-u1/runs/run-99",
+            },
+        )
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}'))
+        )
+        router.post(f"{api_url}/api/runs").mock(side_effect=_capture_upload)
+
+        res_online = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen2.5:7b",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+                "--online",
+            ],
+        )
+        assert res_online.exit_code == 0
+        assert f"{api_url}/dashboard/personal-u1/runs/run-99" in res_online.output
+        assert len(uploaded_bodies) == 1
+        report_payload = uploaded_bodies[0]["report"]
+        assert isinstance(report_payload, dict)
+        assert report_payload["cases"][0]["runs"][0]["result"]["content"] == ""
+
+    # Offline run must make zero /api/runs requests
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}'))
+        )
+        res_offline = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen2.5:7b",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+                "--offline",
+            ],
+        )
+        assert res_offline.exit_code == 0
+        assert "https://llmcmp.shivamramraika.com/" in res_offline.output
+
+    # Sync network error must warn gracefully without flipping exit code 0 -> non-zero
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            return_value=httpx.Response(200, content=_ollama_ndjson('{"vendor": "Acme"}'))
+        )
+        router.post(f"{api_url}/api/runs").mock(side_effect=httpx.ConnectError("offline"))
+        res_sync_err = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen2.5:7b",
+                "--suite",
+                str(suite_path),
+                "--no-warmup",
+                "--no-preflight",
+                "--online",
+            ],
+        )
+        assert res_sync_err.exit_code == 0
+        assert "Sync failed" in res_sync_err.output

@@ -20,7 +20,9 @@ Engineering rules and architecture contract for `llmcmp`.
 - `src/llmcmp/diff.py` — baseline vs candidate regression and latency deltas
 - `src/llmcmp/report.py` — Rich terminal table + Markdown/HTML export
 - `src/llmcmp/card.py` — social-ready SVG and 2x Retina PNG scorecards (`Pillow`)
-- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`, `render`)
+- `src/llmcmp/auth.py` — credential store (`0o600`) and browser/password/token authentication flows
+- `src/llmcmp/sync.py` — privacy-preserving report sanitization and optional cloud run upload
+- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`, `render`, `auth`)
 
 ## Hard Guardrails
 
@@ -43,4 +45,4 @@ uv run pytest -v
 ## Git & Versioning Convention
 
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
-- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`, `v0.3.0`).
+- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`).

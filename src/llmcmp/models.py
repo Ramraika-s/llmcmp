@@ -161,6 +161,18 @@ class TestCase(StrictModel):
     assertions: list[AssertionSpec] = Field(min_length=1)
 
 
+SyncMode = Literal["offline", "online"]
+
+
+class SyncConfig(StrictModel):
+    """Cloud sync configuration for llmcmp runs."""
+
+    mode: SyncMode = "offline"
+    org: str = Field(default="personal", min_length=1)
+    project: str | None = Field(default=None, min_length=1)
+    include_outputs: bool = False
+
+
 class EvalSuite(StrictModel):
     """Top-level evaluation suite parsed from eval.yaml."""
 
@@ -168,6 +180,7 @@ class EvalSuite(StrictModel):
     defaults: GenerationParams = Field(default_factory=GenerationParams)
     targets: dict[str, ModelTarget] = Field(default_factory=dict)
     judge: JudgeConfig | None = None
+    sync: SyncConfig | None = None
     cases: list[TestCase] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -332,6 +345,8 @@ __all__ = [
     "RunTimings",
     "StrictModel",
     "SuiteRunReport",
+    "SyncConfig",
+    "SyncMode",
     "TestCase",
     "ToolCall",
     "ToolCallAssertion",

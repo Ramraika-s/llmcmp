@@ -4,6 +4,8 @@
 
 Catch JSON schema drift, broken tool calling, instruction regressions, and TPS/TTFT latency changes when moving between quantizations (e.g. `Q8_0` vs `Q4_K_M`), model updates, or inference engines.
 
+- **Web Viewer & Cloud Sync:** [https://llmcmp.shivamramraika.com/](https://llmcmp.shivamramraika.com/) (offline browser viewer at `/viewer`, team dashboards & shareable runs via `lcmp auth login`).
+
 ## Install
 
 ```bash
@@ -84,6 +86,31 @@ Pass `--no-preflight` on `lcmp run` or `lcmp compare` to skip pre-flight server 
   - `0` — All assertions passed (or zero regressions in `compare`, or valid `render`)
   - `1` — Assertion failure in `run`, or regression in `compare` (or any candidate failure with `--strict`)
   - `2` — Configuration, target, schema, pre-flight, or report JSON validation error
+
+## Cloud Sync & Authentication (Optional)
+
+`llmcmp` runs 100% offline by default. When you want hosted run history, team organization workspaces, or shareable report links at [https://llmcmp.shivamramraika.com/](https://llmcmp.shivamramraika.com/), authenticate with `lcmp auth login`:
+
+```bash
+# Authenticate via browser (GitHub / Google / Email), terminal password, or API token
+lcmp auth login
+lcmp auth status
+lcmp auth logout
+```
+
+Configure defaults in `eval.yaml` or override per invocation on `lcmp run` / `lcmp compare`:
+
+```yaml
+sync:
+  mode: offline           # "offline" (default) or "online"
+  org: personal           # "personal" or a team org slug
+  include_outputs: false  # strips raw model text & tool arguments when false
+```
+
+- `--offline` / `--online` — override `sync.mode` for a single run
+- `--org <slug>` / `--project <slug>` — target organization and project
+- `--with-outputs` / `--no-outputs` — include or strip raw model text and tool-call arguments during sync
+- CI environments can pass `LLMCMP_API_KEY=lcmp_live_...` instead of a local credentials file.
 
 ## Benchmark Suite (`examples/quant-bench`)
 

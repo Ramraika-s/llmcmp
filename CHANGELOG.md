@@ -2,6 +2,16 @@
 
 All notable changes to `llmcmp` are documented in this file.
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- `SyncConfig` (`sync:` block in `eval.yaml`) and `EvalSuite.sync` in `src/llmcmp/models.py` (strictly offline by default).
+- Credential store (`0o600` on POSIX, `LLMCMP_API_KEY` and `LLMCMP_CONFIG_DIR` support) and browser/password/token authentication flows in `src/llmcmp/auth.py`.
+- `lcmp auth login`, `lcmp auth status` (`whoami`), and `lcmp auth logout` CLI commands.
+- Privacy-preserving report sanitization (`sanitize_report_for_sync` stripping raw outputs unless `include_outputs=True`) and `upload_run` in `src/llmcmp/sync.py`.
+- `--offline`, `--online`, `--org`, `--project`, `--with-outputs`, and `--no-outputs` flags on `lcmp run` and `lcmp compare`, plus interactive sync mode selection in `lcmp init`.
+- Website links (`https://llmcmp.shivamramraika.com/` and `/viewer`) in `pyproject.toml`, CLI `--help`, `lcmp init`, and run footers.
+
 ## [0.3.0] - 2026-12-15
 
 ### Changed
