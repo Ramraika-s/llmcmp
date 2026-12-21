@@ -1,0 +1,48 @@
+suite: code-generation
+defaults:
+  temperature: 0.0
+  max_tokens: 512
+
+sync:
+  mode: offline
+  org: personal
+  include_outputs: false
+
+cases:
+  - id: py-safe-divide
+    prompt: >
+      Write a Python function `def safe_divide(a: float, b: float) -> float | None:` that
+      returns None when b == 0 and a / b otherwise. Output Python code only.
+    assertions:
+      - type: regex
+        pattern: "def\\s+safe_divide\\s*\\("
+      - type: contains
+        values: ["None", "return"]
+      - type: not_contains
+        values: ["TODO", "pass", "NotImplementedError"]
+      - type: performance
+        min_tps: 20.0
+
+  - id: py-parse-port
+    prompt: >
+      Write a Python function `def parse_port(raw: str) -> int:` that parses an integer
+      between 1 and 65535 and raises ValueError otherwise. Output Python code only.
+    assertions:
+      - type: regex
+        pattern: "def\\s+parse_port\\s*\\("
+      - type: contains
+        values: ["ValueError", "65535"]
+      - type: not_contains
+        values: ["TODO", "NotImplementedError"]
+
+  - id: py-dedupe-preserve-order
+    prompt: >
+      Write a Python function `def dedupe(items: list[str]) -> list[str]:` that removes
+      duplicates while preserving first-seen order. Output Python code only.
+    assertions:
+      - type: regex
+        pattern: "def\\s+dedupe\\s*\\("
+      - type: contains
+        values: ["return"]
+      - type: not_contains
+        values: ["TODO", "pass"]

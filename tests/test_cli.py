@@ -659,3 +659,219 @@ def test_cli_run_online_and_offline_sync_behavior(
         )
         assert res_sync_err.exit_code == 0
         assert "Sync failed" in res_sync_err.output
+
+
+def test_cli_validate_and_json_output(tmp_path: Path) -> None:
+    """validate exits 0 on valid suite, 2 on invalid suite, and supports --json."""
+    (tmp_path / "schemas.py").write_text(
+        "from pydantic import BaseModel\nclass Invoice(BaseModel):\n    vendor: str\n",
+        encoding="utf-8",
+    )
+    valid_suite = tmp_path / "eval.yaml"
+    valid_suite.write_text(
+        "suite: cli-validate-test\n"
+        "cases:\n"
+        "  - id: inv-1\n"
+        "    prompt: Extract\n"
+        "    assertions:\n"
+        "      - type: json_schema\n"
+        "        schema: schemas.py:Invoice\n",
+        encoding="utf-8",
+    )
+
+    res_ok = runner.invoke(app, ["validate", str(valid_suite)])
+    assert res_ok.exit_code == 0
+    assert "VALID" in res_ok.stdout
+    assert "cli-validate-test" in res_ok.stdout
+
+    res_json = runner.invoke(app, ["validate", str(valid_suite), "--json"])
+    assert res_json.exit_code == 0
+    payload = json.loads(res_json.stdout)
+    assert payload["valid"] is True
+    assert payload["case_count"] == 1
+    assert payload["resolved_schemas"] == ["schemas.py:Invoice"]
+
+    bad_suite = tmp_path / "bad.yaml"
+    bad_suite.write_text(
+        "suite: bad-regex\n"
+        "cases:\n"
+        "  - id: r1\n"
+        "    prompt: Hi\n"
+        "    assertions:\n"
+        "      - type: regex\n"
+        "        pattern: '[unclosed'\n",
+        encoding="utf-8",
+    )
+    res_bad = runner.invoke(app, ["validate", str(bad_suite)])
+    assert res_bad.exit_code == 2
+    assert "INVALID" in res_bad.stdout
+
+
+def test_cli_doctor_local_and_cloud_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """doctor renders local status / JSON cleanly and exits 1 if --cloud fails."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.delenv("LLAMACPP_HOST", raising=False)
+    monkeypatch.delenv("LLAMACPP_URL", raising=False)
+    monkeypatch.delenv("LLMCMP_API_KEY", raising=False)
+    monkeypatch.setenv("LLMCMP_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get("http://127.0.0.1:11434/api/tags").mock(
+            return_value=httpx.Response(200, json={"models": [{"name": "llama3.2:3b"}]})
+        )
+        router.get("http://127.0.0.1:8080/health").mock(side_effect=httpx.ConnectError("refused"))
+        router.get("http://127.0.0.1:1234/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        router.get("http://127.0.0.1:8000/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+
+        res_doc = runner.invoke(app, ["doctor"])
+        assert res_doc.exit_code == 0
+        assert "Ollama" in res_doc.stdout
+        assert "llama3.2:3b" in res_doc.stdout
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get("http://127.0.0.1:11434/api/tags").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        router.get("http://127.0.0.1:8080/health").mock(side_effect=httpx.ConnectError("refused"))
+        router.get("http://127.0.0.1:1234/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        router.get("http://127.0.0.1:8000/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+
+        res_json = runner.invoke(app, ["doctor", "--json"])
+        assert res_json.exit_code == 0
+        doc_payload = json.loads(res_json.stdout)
+        assert doc_payload["cloud"] is None
+        assert len(doc_payload["endpoints"]) == 4
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get("http://127.0.0.1:11434/api/tags").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        router.get("http://127.0.0.1:8080/health").mock(side_effect=httpx.ConnectError("refused"))
+        router.get("http://127.0.0.1:1234/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        router.get("http://127.0.0.1:8000/v1/models").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+
+        res_cloud_fail = runner.invoke(app, ["doctor", "--cloud"])
+        assert res_cloud_fail.exit_code == 1
+
+
+def test_cli_init_templates_and_list(tmp_path: Path) -> None:
+    """init --list-templates lists all templates and --template scaffolds valid suites."""
+    res_list = runner.invoke(app, ["init", "--list-templates"])
+    assert res_list.exit_code == 0
+    for name in (
+        "default",
+        "json-extraction",
+        "tool-calling",
+        "rag-groundedness",
+        "code-generation",
+        "ci-gate",
+    ):
+        assert name in res_list.stdout
+
+    json_dir = tmp_path / "json-proj"
+    res_json = runner.invoke(
+        app,
+        ["init", str(json_dir), "--template", "json-extraction", "--offline"],
+    )
+    assert res_json.exit_code == 0
+    assert (json_dir / "eval.yaml").is_file()
+    assert (json_dir / "schemas.py").is_file()
+    assert runner.invoke(app, ["validate", str(json_dir / "eval.yaml")]).exit_code == 0
+
+    ci_dir = tmp_path / "ci-proj"
+    res_ci = runner.invoke(
+        app,
+        ["init", str(ci_dir), "--template", "ci-gate", "--offline"],
+    )
+    assert res_ci.exit_code == 0
+    assert (ci_dir / ".github" / "workflows" / "llmcmp.yml").is_file()
+    assert runner.invoke(app, ["validate", str(ci_dir / "eval.yaml")]).exit_code == 0
+
+    res_bad = runner.invoke(app, ["init", str(tmp_path / "bad"), "--template", "nope"])
+    assert res_bad.exit_code == 2
+
+
+def test_cli_run_and_compare_case_filter(tmp_path: Path) -> None:
+    """run -k and compare -k execute only matching cases and exit 2 on zero matches."""
+    suite_path = tmp_path / "eval.yaml"
+    suite_path.write_text(
+        "suite: filter-cli-test\n"
+        "cases:\n"
+        "  - id: alpha-01\n"
+        "    prompt: Say alpha\n"
+        "    assertions:\n"
+        "      - type: contains\n"
+        "        values: ['alpha']\n"
+        "  - id: beta-02\n"
+        "    prompt: Say beta\n"
+        "    assertions:\n"
+        "      - type: contains\n"
+        "        values: ['beta']\n",
+        encoding="utf-8",
+    )
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://127.0.0.1:11434/api/chat").mock(
+            side_effect=[
+                httpx.Response(200, content=_ollama_ndjson("alpha")),
+                httpx.Response(200, content=_ollama_ndjson("beta")),
+                httpx.Response(200, content=_ollama_ndjson("beta")),
+            ]
+        )
+
+        res_run = runner.invoke(
+            app,
+            [
+                "run",
+                "ollama:qwen",
+                "--suite",
+                str(suite_path),
+                "-k",
+                "alpha",
+                "--no-warmup",
+                "--no-preflight",
+            ],
+        )
+        assert res_run.exit_code == 0
+        assert "alpha-01" in res_run.stdout
+        assert "beta-02" not in res_run.stdout
+
+        res_cmp = runner.invoke(
+            app,
+            [
+                "compare",
+                "ollama:q8",
+                "ollama:q4",
+                "--suite",
+                str(suite_path),
+                "-k",
+                "beta",
+                "--no-warmup",
+                "--no-preflight",
+            ],
+        )
+        assert res_cmp.exit_code == 0
+        assert "beta-02" in res_cmp.stdout
+        assert "alpha-01" not in res_cmp.stdout
+
+    res_none = runner.invoke(
+        app,
+        ["run", "ollama:qwen", "--suite", str(suite_path), "-k", "missing-id"],
+    )
+    assert res_none.exit_code == 2

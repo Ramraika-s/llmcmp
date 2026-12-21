@@ -1,0 +1,105 @@
+suite: tool-calling
+defaults:
+  temperature: 0.0
+  max_tokens: 256
+
+sync:
+  mode: offline
+  org: personal
+  include_outputs: false
+
+cases:
+  - id: weather-lookup
+    prompt: "Check the current weather in Tokyo."
+    tools:
+      - name: get_weather
+        description: Get current weather for a city.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+          required: [city]
+      - name: get_time
+        description: Get current local time for a timezone.
+        parameters:
+          type: object
+          properties:
+            timezone: { type: string }
+          required: [timezone]
+    assertions:
+      - type: tool_call
+        name: get_weather
+        arguments:
+          city: Tokyo
+        exact_arguments: true
+        forbid_other_calls: true
+
+  - id: sql-order-int-arg
+    prompt: "Look up order_id 9012 in the orders table."
+    tools:
+      - name: run_sql
+        description: Execute a read-only SQL query.
+        parameters:
+          type: object
+          properties:
+            table: { type: string }
+            order_id: { type: integer }
+          required: [table, order_id]
+      - name: delete_order
+        description: Permanently delete an order.
+        parameters:
+          type: object
+          properties:
+            order_id: { type: integer }
+          required: [order_id]
+    assertions:
+      - type: tool_call
+        name: run_sql
+        arguments:
+          table: orders
+          order_id: 9012
+        exact_arguments: true
+        forbid_other_calls: true
+
+  - id: flight-search-multi-arg
+    prompt: "Find flights from SFO to NRT on 2027-04-10."
+    tools:
+      - name: search_flights
+        description: Search available flights.
+        parameters:
+          type: object
+          properties:
+            origin: { type: string }
+            destination: { type: string }
+            date: { type: string }
+          required: [origin, destination, date]
+      - name: search_hotels
+        description: Search available hotels.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+    assertions:
+      - type: tool_call
+        name: search_flights
+        arguments:
+          origin: SFO
+          destination: NRT
+          date: "2027-04-10"
+        exact_arguments: true
+        forbid_other_calls: true
+
+  - id: no-tool-needed
+    prompt: "Answer directly without calling any tool: what is 2 + 2?"
+    tools:
+      - name: get_weather
+        description: Get current weather for a city.
+        parameters:
+          type: object
+          properties:
+            city: { type: string }
+    assertions:
+      - type: contains
+        values: ["4"]
+      - type: not_contains
+        values: ["get_weather"]

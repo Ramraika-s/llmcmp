@@ -12,7 +12,10 @@ Engineering rules and architecture contract for `llmcmp`.
 ## Target Architecture (`src/` layout)
 
 - `src/llmcmp/models.py` — immutable Pydantic v2 contracts
-- `src/llmcmp/loader.py` — YAML parser, target parser, `importlib` Pydantic schema resolver
+- `src/llmcmp/loader.py` — YAML parser, case filter (`filter_suite_cases`), target parser, `importlib` Pydantic schema resolver
+- `src/llmcmp/validator.py` — static offline suite, regex, and Pydantic schema validator
+- `src/llmcmp/doctor.py` — local inference server and environment diagnostics
+- `src/llmcmp/templates.py` — built-in `lcmp init --template` starter templates
 - `src/llmcmp/preflight.py` — pre-flight server health and model availability probes
 - `src/llmcmp/backends/` — `base.py` (Protocol + shared `httpx.AsyncClient`), `openai_compat.py` (SSE), `llamacpp.py` (SSE + native `timings`), `ollama.py` (`/api/chat` NDJSON + `load_duration`)
 - `src/llmcmp/assertions/` — `base.py` (decorator registry), `text.py`, `schema.py`, `perf.py`, `tools.py`, `judge.py`
@@ -22,7 +25,7 @@ Engineering rules and architecture contract for `llmcmp`.
 - `src/llmcmp/card.py` — social-ready SVG and 2x Retina PNG scorecards (`Pillow`)
 - `src/llmcmp/auth.py` — credential store (`0o600`) and browser/password/token authentication flows
 - `src/llmcmp/sync.py` — privacy-preserving report sanitization and optional cloud run upload
-- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`, `render`, `auth`)
+- `src/llmcmp/cli.py` — Typer commands (`init`, `run`, `compare`, `render`, `validate`, `doctor`, `auth`)
 
 ## Hard Guardrails
 
@@ -45,4 +48,4 @@ uv run pytest -v
 ## Git & Versioning Convention
 
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
-- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`).
+- **Tags:** Semantic tags per release (`v0.0.1`, `v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.5.0`).

@@ -1,0 +1,27 @@
+name: llmcmp Eval Gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Validate eval suite offline
+        run: uvx llmcmp validate eval.yaml
+
+      # Replace target below with your CI runner / Ollama / vLLM / OpenAI-compatible endpoint
+      - name: Run llmcmp smoke gate
+        env:
+          LLMCMP_API_KEY: ${{ secrets.LLMCMP_API_KEY }}
+        run: |
+          uvx llmcmp run openai:local-model@http://127.0.0.1:8000/v1 \
+            --suite eval.yaml \
+            --offline \
+            -o report.md -o report.json

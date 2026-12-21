@@ -7,7 +7,7 @@ import importlib
 import importlib.util
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import yaml
@@ -96,6 +96,30 @@ def load_suite(path: str | Path) -> EvalSuite:
         raise ConfigLoadError(
             f"Invalid suite configuration in '{suite_path}': {formatted}"
         ) from exc
+
+
+def filter_suite_cases(suite: EvalSuite, patterns: Sequence[str]) -> EvalSuite:
+    """Filter `suite.cases` by substring match on `case.id` (or optional `case.tags`)."""
+    terms = [part.strip().lower() for raw in patterns for part in raw.split(",") if part.strip()]
+    if not terms:
+        return suite
+
+    matched = []
+    for case in suite.cases:
+        haystacks = [case.id.lower()]
+        raw_tags = getattr(case, "tags", None)
+        if raw_tags:
+            haystacks.extend(str(tag).lower() for tag in raw_tags)
+        if any(term in hay for term in terms for hay in haystacks):
+            matched.append(case)
+
+    if not matched:
+        available = ", ".join(case.id for case in suite.cases)
+        raise ValueError(
+            f"No test cases matched filter '{', '.join(terms)}'. Available case IDs: {available}"
+        )
+
+    return suite.model_copy(update={"cases": matched})
 
 
 def resolve_target(
@@ -266,6 +290,7 @@ __all__ = [
     "ConfigLoadError",
     "SchemaResolutionError",
     "TargetResolutionError",
+    "filter_suite_cases",
     "load_suite",
     "resolve_judge_target",
     "resolve_schema",

@@ -1,0 +1,59 @@
+suite: ci-smoke-gate
+defaults:
+  temperature: 0.0
+  max_tokens: 256
+
+sync:
+  mode: offline
+  org: personal
+  include_outputs: false
+
+cases:
+  - id: smoke-json-status
+    prompt: >
+      Return ONLY raw JSON matching StatusSummary (service, status in [healthy, degraded, down],
+      ready bool) for: "checkout-api is healthy and ready for traffic."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:StatusSummary
+      - type: not_contains
+        values: ["```"]
+
+  - id: smoke-tool-ping
+    prompt: "Call check_health for service 'auth-service'."
+    tools:
+      - name: check_health
+        description: Check health of a microservice.
+        parameters:
+          type: object
+          properties:
+            service: { type: string }
+          required: [service]
+    assertions:
+      - type: tool_call
+        name: check_health
+        arguments:
+          service: auth-service
+        forbid_other_calls: true
+
+  - id: smoke-format-command
+    prompt: "Output ONLY the shell command `pytest -q` with no markdown or commentary."
+    assertions:
+      - type: contains
+        values: ["pytest -q"]
+      - type: not_contains
+        values: ["```"]
+
+  - id: smoke-regex-semver
+    prompt: "Output ONLY the semantic version string 1.4.2 with nothing else."
+    assertions:
+      - type: regex
+        pattern: "^\\s*\\d+\\.\\d+\\.\\d+\\s*$"
+
+  - id: smoke-latency-budget
+    prompt: "Reply with the single word OK."
+    assertions:
+      - type: contains
+        values: ["OK"]
+      - type: performance
+        max_total_ms: 5000

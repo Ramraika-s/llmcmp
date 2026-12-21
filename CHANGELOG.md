@@ -2,6 +2,16 @@
 
 All notable changes to `llmcmp` are documented in this file.
 
+## [0.5.0] - 2026-12-21
+
+### Added
+- Case filtering (`-k` / `--filter`) on `lcmp run` and `lcmp compare` via `filter_suite_cases` in `src/llmcmp/loader.py` (supports repeatable and comma-separated terms, case-insensitive substring matching, and clear `ValueError` when zero cases match).
+- Static offline suite validator (`src/llmcmp/validator.py` and `lcmp validate [SUITE] [--json]`) checking YAML syntax, strict `EvalSuite` schema, duplicate case IDs, `schemas.py:Model` resolution, `regex` compilation, and non-fatal warnings.
+- Local environment & inference server diagnostics (`src/llmcmp/doctor.py` and `lcmp doctor [--cloud] [--suite] [--json]`) probing Ollama, `llama.cpp`, LM Studio, and vLLM concurrently, checking `0o600` credentials hygiene, and optionally verifying cloud auth with `--cloud`.
+- Built-in starter templates (`src/llmcmp/templates.py`) with `lcmp init --template` and `lcmp init --list-templates` (`default`, `json-extraction`, `tool-calling`, `rag-groundedness`, `code-generation`, `ci-gate`).
+- Five new runnable example suites under `examples/` (`json-extraction`, `tool-calling`, `rag-groundedness`, `code-generation`, `ci-gate`).
+- Richer `Examples:` help blocks across CLI commands, `SECURITY.md`, `docs/example-card.png`, and guides in `docs/` (`backends.md`, `assertions.md`, `ci.md`, `examples.md`, `troubleshooting.md`).
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

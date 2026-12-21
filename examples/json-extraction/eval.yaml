@@ -1,0 +1,66 @@
+suite: json-extraction
+defaults:
+  temperature: 0.0
+  max_tokens: 512
+
+sync:
+  mode: offline
+  org: personal
+  include_outputs: false
+
+cases:
+  - id: invoice-usd
+    prompt: >
+      Return ONLY raw JSON matching Invoice (vendor, invoice_number, total, currency,
+      line_items with description, quantity, unit_price). No markdown fences.
+      Text: "Northstar Cloud invoice #NC-2041 in USD: 2x GPU Node ($120.00) and
+      1x Storage ($35.50), total $275.50."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:Invoice
+      - type: not_contains
+        values: ["```", "Here is"]
+      - type: performance
+        min_tps: 20.0
+        max_ttft_ms: 1500
+
+  - id: invoice-eur
+    prompt: >
+      Return ONLY raw JSON matching Invoice (vendor, invoice_number, total, currency,
+      line_items with description, quantity, unit_price). No markdown fences.
+      Text: "EuroRail GmbH invoice ER-998 in EUR: 3x Rail Pass at 49.00 each, total 147.00."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:Invoice
+      - type: contains
+        values: ["EUR", "ER-998"]
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: ticket-urgent-bug
+    prompt: >
+      Return ONLY raw JSON matching SupportTicket (category in [billing, bug, feature, account],
+      priority in [low, medium, high, urgent], summary, requires_escalation bool).
+      Ticket: "Checkout API returns HTTP 500 for every customer since 02:00 UTC."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:SupportTicket
+      - type: contains
+        values: ["bug", "true"]
+        case_sensitive: false
+      - type: not_contains
+        values: ["```", "Here is"]
+
+  - id: ticket-feature-request
+    prompt: >
+      Return ONLY raw JSON matching SupportTicket (category in [billing, bug, feature, account],
+      priority in [low, medium, high, urgent], summary, requires_escalation bool).
+      Ticket: "It would be nice to have dark mode in the CSV export modal."
+    assertions:
+      - type: json_schema
+        schema: schemas.py:SupportTicket
+      - type: contains
+        values: ["feature", "false"]
+        case_sensitive: false
+      - type: not_contains
+        values: ["```", "Here is"]

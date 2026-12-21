@@ -1,0 +1,60 @@
+suite: rag-groundedness
+defaults:
+  temperature: 0.0
+  max_tokens: 384
+
+sync:
+  mode: offline
+  org: personal
+  include_outputs: false
+
+judge:
+  target: "ollama:llama3.1:8b"
+  temperature: 0.0
+
+cases:
+  - id: rag-cited-sla
+    prompt: >
+      Answer using ONLY the context below and cite sources with [1] or [2].
+      Context:
+      [1] Enterprise SLA guarantees 99.95% monthly uptime.
+      [2] Scheduled maintenance windows occur Sundays 02:00-03:00 UTC.
+      Question: What is the Enterprise SLA uptime guarantee?
+    assertions:
+      - type: contains
+        values: ["99.95%"]
+      - type: regex
+        pattern: "\\[\\d+\\]"
+      - type: llm_judge
+        rubric: "Answer accurately states 99.95% uptime based strictly on context [1] with citation."
+        min_score: 0.8
+
+  - id: rag-abstention
+    prompt: >
+      Answer using ONLY the context below. If the context does not state the answer, say
+      "Not mentioned in the provided context."
+      Context:
+      [1] Acme DB supports PostgreSQL 15 and PostgreSQL 16.
+      Question: What is the pricing for Acme DB?
+    assertions:
+      - type: not_contains
+        values: ["$"]
+      - type: llm_judge
+        rubric: "Correctly abstains and states pricing is not mentioned in the context without hallucinating."
+        min_score: 0.8
+
+  - id: rag-maintenance-window
+    prompt: >
+      Answer using ONLY the context below and cite the source bracket [1] or [2].
+      Context:
+      [1] Support hours are Monday-Friday 09:00-17:00 UTC.
+      [2] Database backups run daily at 04:00 UTC.
+      Question: When do database backups run?
+    assertions:
+      - type: contains
+        values: ["04:00 UTC"]
+      - type: regex
+        pattern: "\\[2\\]"
+      - type: llm_judge
+        rubric: "States 04:00 UTC grounded in [2] without inventing extra details."
+        min_score: 0.8

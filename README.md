@@ -1,10 +1,13 @@
 # llmcmp
 
-**Pytest for Local AI** — fast regression testing and quantization diffing (`llmcmp` / `lcmp`) for local LLMs.
+**Pytest for Local AI** — fast regression testing, quantization diffing, and CI gating (`llmcmp` / `lcmp`) for local LLMs.
 
-Catch JSON schema drift, broken tool calling, instruction regressions, and TPS/TTFT latency changes when moving between quantizations (e.g. `Q8_0` vs `Q4_K_M`), model updates, or inference engines.
+Catch JSON schema drift, broken tool calling, instruction regressions, and TPS/TTFT latency changes when switching quantizations (e.g. `Q8_0` vs `Q4_K_M`), model checkpoints, or inference engines.
 
-- **Web Viewer & Cloud Sync:** [https://llmcmp.shivamramraika.com/](https://llmcmp.shivamramraika.com/) (offline browser viewer at `/viewer`, team dashboards & shareable runs via `lcmp auth login`).
+![llmcmp comparison scorecard](docs/example-card.png)
+
+- **100% Offline by Default:** Runs locally against Ollama, `llama.cpp`, LM Studio, vLLM, or any OpenAI-compatible endpoint.
+- **Web Viewer & Docs:** [llmcmp.shivamramraika.com/docs](https://llmcmp.shivamramraika.com/docs) · Offline browser viewer at [llmcmp.shivamramraika.com/viewer](https://llmcmp.shivamramraika.com/viewer)
 
 ## Install
 
@@ -16,111 +19,90 @@ uv tool install llmcmp
 pip install llmcmp
 ```
 
-## 30-Second Quickstart
+## 60-Second Quickstart
 
 ```bash
-# 1. Scaffold starter eval.yaml + schemas.py
-lcmp init
+# 1. Scaffold starter eval.yaml + schemas.py (or pick a template with --template)
+uvx llmcmp init
 
-# 2. Run against a single local model (with automatic pre-flight server & model checks)
-lcmp run ollama:llama3.2:3b
+# 2. Inspect local inference servers (Ollama, llama.cpp, LM Studio, vLLM)
+lcmp doctor
 
-# 3. Compare baseline vs quantized candidate and export multiple report formats at once
+# 3. Statically validate YAML, regexes, and schemas.py imports offline
+lcmp validate eval.yaml
+
+# 4. Run against a single local model (or filter cases with -k)
+lcmp run ollama:llama3.2:3b -k basic-invoice
+
+# 5. Compare baseline vs quantized candidate and export reports + Retina PNG card
 lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
+  --suite examples/quant-bench/eval.yaml \
   -o diff.md -o diff.html -o card.png -o report.json
 
-# 4. Re-render or convert a saved JSON report offline (no inference server required)
-lcmp render report.json
+# 6. Re-render or convert any saved report.json offline
 lcmp render report.json -o card.png -o card.svg
 ```
 
-Pass `--no-preflight` on `lcmp run` or `lcmp compare` to skip pre-flight server health and model availability probes.
+## Command Cheat Sheet
 
-### Example Comparison Output
-
-```text
-╭────────────────────────────── llmcmp compare ───────────────────────────────╮
-│ Suite: quant-bench-core  |  Runs/case: 1                                       │
-│ Baseline: ollama-q8 (100.0%)  →  Candidate: ollama-q4 (88.0%)                  │
-│ Regressions: 3  |  Improvements: 0  |  TPS Δ: +38.4%  |  TTFT Δ: -22 ms        │
-╰────────────────────────────────────────────────────────────────────────────────╯
-┏━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━┓
-┃ Case    ┃ Baseline ┃ Candidate ┃ Diff   ┃ TPS (tok/s) ┃  TPS Δ ┃ TTFT Δ ┃
-┡━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━┩
-│ json-01 │ PASS     │ PASS      │ = PASS │ 42.1 → 58.3 │ +38.5% │ -18 ms │
-│ json-05 │ PASS     │ FAIL      │ ▼ REGR │ 41.8 → 57.9 │ +38.5% │ -25 ms │
-│ tool-02 │ PASS     │ PASS      │ = PASS │ 43.0 → 59.1 │ +37.4% │ -21 ms │
-└─────────┴──────────┴───────────┴────────┴─────────────┴────────┴────────┘
-```
+| Command | Purpose |
+| --- | --- |
+| `lcmp init [--template <name>] [--list-templates]` | Scaffold `eval.yaml`, `schemas.py`, or CI workflow from 6 templates |
+| `lcmp doctor [--suite <path>] [--cloud] [--json]` | Probe local inference servers, credentials, and suite health |
+| `lcmp validate [SUITE] [--json]` | Statically check YAML, duplicate IDs, regexes, and `schemas.py` imports |
+| `lcmp run <target> [-k <filter>] [-o <file>]` | Run assertions against one model (`--offline` / `--online`) |
+| `lcmp compare <base> <cand> [-k <filter>] [--strict]` | Diff pass rates, regressions, TPS, and TTFT between two targets |
+| `lcmp render <report.json> [-o <file>]` | Render Rich tables or export `.md`, `.html`, `.svg`, `.png`, `.json` |
+| `lcmp auth login \| status \| logout` | Optional llmcmp Cloud authentication (`0o600` credential store) |
 
 ## Supported Backends
 
-| Backend | Target Shorthand | Default URL / Env | Native Server Metrics |
-| --- | --- | --- | --- |
-| `ollama` | `ollama:llama3.2:3b` | `OLLAMA_HOST` / `http://127.0.0.1:11434` | `eval_duration`, `load_duration` |
-| `llamacpp` | `llamacpp:qwen@http://127.0.0.1:8080` | `LLAMACPP_URL` / `http://127.0.0.1:8080` | `predicted_per_second`, `prompt_ms` |
-| `openai` | `openai:local-model` | `OPENAI_BASE_URL` / `http://127.0.0.1:1234/v1` | Client TTFT & TPS + `usage` |
+| Backend | Target Shorthand | Default URL / Env |
+| --- | --- | --- |
+| `ollama` | `ollama:llama3.2:3b` | `OLLAMA_HOST` / `http://127.0.0.1:11434` |
+| `llamacpp` | `llamacpp:qwen@http://127.0.0.1:8080` | `LLAMACPP_URL` / `http://127.0.0.1:8080` |
+| `openai` | `openai:local-model` | `OPENAI_BASE_URL` / `http://127.0.0.1:1234/v1` |
 
-## Assertions
+See [docs/backends.md](docs/backends.md) for LM Studio, vLLM, and native server timing details.
 
-| Type | Purpose |
-| --- | --- |
-| `json_schema` | Validate JSON syntax and Pydantic `schemas.py:Model` contracts |
-| `tool_call` | Verify tool name, nested arguments (`exact_arguments`), and `forbid_other_calls` |
-| `performance` | Gate `min_tps`, `max_ttft_ms`, and `max_total_ms` |
-| `contains` | Assert required substrings (`match_all`, `case_sensitive`) |
-| `not_contains` | Reject markdown fences, apologies, or banned phrases |
-| `regex` | Regular expression matching (`ignorecase`, `multiline`, `dotall`, `negate`) |
-| `llm_judge` | Local LLM-as-a-judge rubric scoring with two-phase VRAM-friendly execution |
+## Assertions & Exit Codes
 
-## Report Formats & Exit Codes
+- **Assertions:** `json_schema`, `tool_call`, `performance`, `llm_judge`, `contains`, `not_contains`, `regex` — see [docs/assertions.md](docs/assertions.md).
+- **Exit codes:** `0` pass/valid · `1` assertion failure or regression (or `--cloud` auth failure in `doctor`) · `2` config, schema, regex, target, or pre-flight error.
 
-- **Exports (repeatable `-o` / `--out`):**
-  - Rich terminal tables (stdout, or via `lcmp render report.json`)
-  - GitHub-flavored Markdown (`.md`, default)
-  - Self-contained HTML5 (`.html` / `.htm`)
-  - Social-ready dark-slate vector scorecards (`.svg`)
-  - 2x Retina 1600px PNG scorecards (`.png`, powered by `Pillow`)
-  - Structured JSON (`.json`, compatible with offline `lcmp render`)
-- **Exit Codes:**
-  - `0` — All assertions passed (or zero regressions in `compare`, or valid `render`)
-  - `1` — Assertion failure in `run`, or regression in `compare` (or any candidate failure with `--strict`)
-  - `2` — Configuration, target, schema, pre-flight, or report JSON validation error
+## Starter Templates
 
-## Cloud Sync & Authentication (Optional)
-
-`llmcmp` runs 100% offline by default. When you want hosted run history, team organization workspaces, or shareable report links at [https://llmcmp.shivamramraika.com/](https://llmcmp.shivamramraika.com/), authenticate with `lcmp auth login`:
+Scaffold ready-to-run suites for common local AI workflows:
 
 ```bash
-# Authenticate via browser (GitHub / Google / Email), terminal password, or API token
-lcmp auth login
-lcmp auth status
-lcmp auth logout
+lcmp init --list-templates
+lcmp init my-eval --template json-extraction --offline
 ```
 
-Configure defaults in `eval.yaml` or override per invocation on `lcmp run` / `lcmp compare`:
+Available templates: `default`, `json-extraction`, `tool-calling`, `rag-groundedness`, `code-generation`, and `ci-gate` (includes `.github/workflows/llmcmp.yml`).
+
+## Optional Cloud Sync
+
+`llmcmp` is 100% offline by default. To sync sanitized run summaries (`include_outputs: false` strips raw text & tool arguments locally) to [llmcmp.shivamramraika.com](https://llmcmp.shivamramraika.com/):
 
 ```yaml
 sync:
   mode: offline           # "offline" (default) or "online"
   org: personal           # "personal" or a team org slug
-  include_outputs: false  # strips raw model text & tool arguments when false
+  include_outputs: false  # keeps raw model outputs local
 ```
 
-- `--offline` / `--online` — override `sync.mode` for a single run
-- `--org <slug>` / `--project <slug>` — target organization and project
-- `--with-outputs` / `--no-outputs` — include or strip raw model text and tool-call arguments during sync
-- CI environments can pass `LLMCMP_API_KEY=lcmp_live_...` instead of a local credentials file.
+Use `lcmp auth login` locally or `LLMCMP_API_KEY` in CI.
 
-## Benchmark Suite (`examples/quant-bench`)
+## Documentation & Examples
 
-Try the 25-case quantization benchmark in [examples/quant-bench/](examples/quant-bench/README.md):
-
-```bash
-lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M \
-  --suite examples/quant-bench/eval.yaml \
-  -o diff.html -o card.png -o report.json
-```
+- [Backends Guide](docs/backends.md) — Ollama, `llama.cpp`, LM Studio, vLLM, and OpenAI-compatible setup
+- [Assertions Reference](docs/assertions.md) — YAML examples and edge cases for all 7 assertion types
+- [CI / GitHub Actions](docs/ci.md) — Gating PRs with `lcmp validate`, `lcmp run`, and `LLMCMP_API_KEY`
+- [Starter Examples](docs/examples.md) — All 6 runnable suites in [examples/](examples/) (`quant-bench`, `json-extraction`, `tool-calling`, `rag-groundedness`, `code-generation`, `ci-gate`)
+- [Troubleshooting](docs/troubleshooting.md) — Fixing markdown-fenced JSON, `<4096` ctx warnings, and judge VRAM thrashing
+- [Security Policy](SECURITY.md) — Offline guarantees, payload stripping, credential permissions, and schema import trust
+- [Official Docs](https://llmcmp.shivamramraika.com/docs) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Development
 
@@ -130,10 +112,6 @@ uv run ruff check .
 uv run ruff format --check .
 uv run pytest -v
 ```
-
-## Contributing
-
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, architecture notes, extension guides, and the PR verification checklist. All contributions are licensed under the Apache License 2.0.
 
 ## License
 

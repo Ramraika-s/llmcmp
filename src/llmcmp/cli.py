@@ -41,8 +41,10 @@ from llmcmp.card import (
     write_binary_file,
 )
 from llmcmp.diff import compare_reports
+from llmcmp.doctor import DoctorReport, run_doctor
 from llmcmp.loader import (
     ConfigLoadError,
+    filter_suite_cases,
     load_suite,
     resolve_judge_target,
     resolve_suite_schemas,
@@ -69,6 +71,8 @@ from llmcmp.report import (
 )
 from llmcmp.runner import run_comparison, run_suite, suite_requires_judge
 from llmcmp.sync import SyncError, resolve_sync_settings, upload_run
+from llmcmp.templates import list_templates, render_template_files
+from llmcmp.validator import ValidationReport, validate_suite_file
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -76,54 +80,6 @@ EXIT_ERROR = 2
 
 DEFAULT_INIT_DIR = Path(".")
 DEFAULT_SUITE_PATH = Path("eval.yaml")
-
-_STARTER_SCHEMAS_PY = '''"""Pydantic output schemas for llmcmp evaluation cases."""
-
-from pydantic import BaseModel
-
-
-class Invoice(BaseModel):
-    """Structured invoice extraction contract."""
-
-    vendor: str
-    total: float
-    currency: str = "USD"
-'''
-
-_STARTER_EVAL_YAML_TEMPLATE = """suite: invoice-extraction
-defaults:
-  temperature: 0.0
-
-sync:
-  mode: {mode}
-  org: {org}
-  include_outputs: {include_outputs}
-
-# Optional named targets (or pass backend:model directly on the CLI):
-# targets:
-#   q8:
-#     backend: ollama
-#     model: qwen2.5:7b-instruct-q8_0
-#     base_url: http://127.0.0.1:11434
-#   q4:
-#     backend: ollama
-#     model: qwen2.5:7b-instruct-q4_K_M
-#     base_url: http://127.0.0.1:11434
-
-cases:
-  - id: basic-invoice
-    prompt: >
-      Extract the vendor, total, and currency as JSON from:
-      "Acme Corp billed $42.50 USD on 2026-01-15."
-    assertions:
-      - type: json_schema
-        schema: schemas.py:Invoice
-      - type: performance
-        min_tps: 30.0
-        max_ttft_ms: 500
-      - type: not_contains
-        values: ["```json", "Here is"]
-"""
 
 WEBSITE_URL = f"{DEFAULT_API_URL}/"
 
@@ -138,6 +94,13 @@ app = typer.Typer(
 auth_app = typer.Typer(
     name="auth",
     help="Manage llmcmp Cloud authentication.",
+    epilog=(
+        "Examples:\n"
+        "  lcmp auth login\n"
+        "  lcmp auth login --token lcmp_live_...\n"
+        "  lcmp auth status\n"
+        "  lcmp auth logout"
+    ),
     no_args_is_help=True,
 )
 app.add_typer(auth_app, name="auth")
@@ -463,15 +426,31 @@ def auth_logout() -> None:
     raise typer.Exit(EXIT_OK)
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp init\n"
+        "  lcmp init --list-templates\n"
+        "  lcmp init my-eval --template json-extraction --offline\n"
+        "  lcmp init . --template ci-gate --offline --force"
+    )
+)
 def init(
     directory: Annotated[
         Path,
-        typer.Argument(help="Directory in which to scaffold eval.yaml and schemas.py."),
+        typer.Argument(help="Directory in which to scaffold starter suite files."),
     ] = DEFAULT_INIT_DIR,
+    template: Annotated[
+        str,
+        typer.Option("--template", "-t", help="Starter template name (see --list-templates)."),
+    ] = "default",
+    list_templates_flag: Annotated[
+        bool,
+        typer.Option("--list-templates", help="List available starter templates and exit."),
+    ] = False,
     force: Annotated[
         bool,
-        typer.Option("--force", "-f", help="Overwrite existing eval.yaml or schemas.py."),
+        typer.Option("--force", "-f", help="Overwrite existing scaffolded files."),
     ] = False,
     offline: Annotated[
         bool,
@@ -490,22 +469,29 @@ def init(
         typer.Option("--with-outputs", help="Include raw model outputs when syncing runs."),
     ] = False,
 ) -> None:
-    """Scaffold starter eval.yaml and schemas.py files."""
+    """Scaffold starter eval.yaml and supporting files from a built-in template."""
     err = _error_console()
     out = Console()
+
+    if list_templates_flag:
+        table = Table(title="Starter Templates", show_header=True, header_style="bold")
+        table.add_column("Template", style="cyan", no_wrap=True)
+        table.add_column("Files", style="dim")
+        table.add_column("Description")
+        for tmpl in list_templates():
+            table.add_row(tmpl.name, ", ".join(tmpl.files), tmpl.description)
+        out.print(table)
+        raise typer.Exit(EXIT_OK)
 
     if offline and online:
         err.print("[red]Error:[/red] Cannot pass both --offline and --online.")
         raise typer.Exit(EXIT_ERROR)
 
-    eval_path = directory / "eval.yaml"
-    schemas_path = directory / "schemas.py"
-
-    existing = [p for p in (eval_path, schemas_path) if p.exists()]
-    if existing and not force:
-        names = ", ".join(str(p) for p in existing)
-        err.print(f"[red]Refusing to overwrite existing file(s): {names}. Use --force.[/red]")
-        raise typer.Exit(EXIT_ERROR)
+    try:
+        render_template_files(template)
+    except ValueError as exc:
+        err.print(f"[red]Error:[/red] {escape_markup(str(exc))}")
+        raise typer.Exit(EXIT_ERROR) from exc
 
     sync_mode: SyncMode
     if offline:
@@ -528,18 +514,28 @@ def init(
     else:
         sync_mode = "offline"
 
-    eval_yaml = _STARTER_EVAL_YAML_TEMPLATE.format(
-        mode=sync_mode,
+    files_to_write = render_template_files(
+        template,
+        sync_mode=sync_mode,
         org=org,
-        include_outputs="true" if with_outputs else "false",
+        include_outputs=with_outputs,
     )
+    target_paths = {rel: directory / rel for rel in files_to_write}
+    existing = [str(path) for path in target_paths.values() if path.exists()]
+    if existing and not force:
+        names = ", ".join(existing)
+        err.print(f"[red]Refusing to overwrite existing file(s): {names}. Use --force.[/red]")
+        raise typer.Exit(EXIT_ERROR)
 
-    directory.mkdir(parents=True, exist_ok=True)
-    schemas_path.write_text(_STARTER_SCHEMAS_PY, encoding="utf-8")
-    eval_path.write_text(eval_yaml, encoding="utf-8")
+    for rel, content in files_to_write.items():
+        target_path = target_paths[rel]
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(content, encoding="utf-8")
+
+    created_list = ", ".join(str(p) for p in target_paths.values())
     out.print(
-        f"Created [bold]{eval_path}[/bold] and [bold]{schemas_path}[/bold] "
-        f"(sync mode: [cyan]{sync_mode}[/cyan])."
+        f"Created [bold]{escape_markup(created_list)}[/bold] "
+        f"(template: [cyan]{escape_markup(template)}[/cyan], sync mode: [cyan]{sync_mode}[/cyan])."
     )
 
     if sync_mode == "online" and sys.stdin.isatty():
@@ -554,12 +550,22 @@ def init(
         ):
             _perform_interactive_login()
 
+    eval_target = target_paths.get("eval.yaml", directory / "eval.yaml")
     out.print(
-        f"Next: run [bold]lcmp run ollama:llama3.2:3b[/bold] or inspect reports at {WEBSITE_URL}"
+        f"Next: run [bold]lcmp validate {escape_markup(str(eval_target))}[/bold] "
+        f"or [bold]lcmp run ollama:llama3.2:3b --suite {escape_markup(str(eval_target))}[/bold]"
     )
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp run ollama:llama3.2:3b\n"
+        "  lcmp run ollama:llama3.2:3b --suite examples/quant-bench/eval.yaml -k json-01,tool-02\n"
+        "  lcmp run llamacpp:q4@http://127.0.0.1:8080 -o report.md -o report.json\n"
+        "  lcmp run openai:local-model@http://127.0.0.1:1234/v1 --offline"
+    )
+)
 def run(
     target: Annotated[
         str,
@@ -569,6 +575,14 @@ def run(
         Path,
         typer.Option("--suite", "-s", help="Path to eval.yaml suite file."),
     ] = DEFAULT_SUITE_PATH,
+    case_filter: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--filter",
+            "-k",
+            help="Run only cases whose ID matches substring(s) (repeatable or comma-separated).",
+        ),
+    ] = None,
     runs: Annotated[
         int,
         typer.Option("--runs", "-n", min=1, help="Number of runs per test case."),
@@ -634,6 +648,8 @@ def run(
 
     try:
         loaded_suite = load_suite(suite)
+        if case_filter:
+            loaded_suite = filter_suite_cases(loaded_suite, case_filter)
         resolved_target = resolve_target(target, suite=loaded_suite)
         resolved_judge = resolve_judge_target(loaded_suite, cli_override=judge)
         schemas = resolve_suite_schemas(loaded_suite, suite)
@@ -711,7 +727,14 @@ def run(
     raise typer.Exit(EXIT_OK if report.pass_rate == 1.0 else EXIT_FAILED)
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp compare ollama:llama3.2:3b-instruct-q8_0 ollama:llama3.2:3b-instruct-q4_K_M\n"
+        "  lcmp compare q8 q4 --suite examples/quant-bench/eval.yaml -o diff.html -o card.png\n"
+        "  lcmp compare q8 q4 --suite examples/quant-bench/eval.yaml -k json,tool --strict"
+    )
+)
 def compare(
     baseline: Annotated[
         str,
@@ -725,6 +748,16 @@ def compare(
         Path,
         typer.Option("--suite", "-s", help="Path to eval.yaml suite file."),
     ] = DEFAULT_SUITE_PATH,
+    case_filter: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--filter",
+            "-k",
+            help=(
+                "Compare only cases whose ID matches substring(s) (repeatable or comma-separated)."
+            ),
+        ),
+    ] = None,
     runs: Annotated[
         int,
         typer.Option("--runs", "-n", min=1, help="Number of runs per test case."),
@@ -800,6 +833,8 @@ def compare(
 
     try:
         loaded_suite = load_suite(suite)
+        if case_filter:
+            loaded_suite = filter_suite_cases(loaded_suite, case_filter)
         baseline_target = resolve_target(baseline, suite=loaded_suite)
         candidate_target = resolve_target(candidate, suite=loaded_suite)
         resolved_judge = resolve_judge_target(loaded_suite, cli_override=judge)
@@ -887,7 +922,14 @@ def compare(
     raise typer.Exit(EXIT_FAILED if failed else EXIT_OK)
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp render report.json\n"
+        "  lcmp render report.json -o card.png -o card.svg\n"
+        "  lcmp render report.json -o diff.html -o diff.md"
+    )
+)
 def render(
     report_json: Annotated[
         Path,
@@ -937,6 +979,170 @@ def render(
     raise typer.Exit(EXIT_OK)
 
 
+def _render_validation_report(report: ValidationReport, out: Console) -> None:
+    status_badge = "[green]✓ VALID[/green]" if report.valid else "[red]✗ INVALID[/red]"
+    out.print(f"{status_badge}  [bold]{escape_markup(report.suite_path)}[/bold]")
+
+    if report.suite_name is not None:
+        assertions_summary = ", ".join(
+            f"{kind}={count}" for kind, count in sorted(report.assertion_counts.items())
+        )
+        out.print(
+            f"  Suite: [cyan]{escape_markup(report.suite_name)}[/cyan] | "
+            f"Cases: [bold]{report.case_count}[/bold] | "
+            f"Sync: [dim]{report.sync_mode or 'offline'}[/dim]"
+        )
+        if assertions_summary:
+            out.print(f"  Assertions: {escape_markup(assertions_summary)}")
+        if report.resolved_schemas:
+            schemas_str = ", ".join(report.resolved_schemas)
+            out.print(f"  Schemas: [green]{escape_markup(schemas_str)}[/green]")
+
+    for issue in report.errors:
+        prefix = f"[{escape_markup(issue.case_id)}] " if issue.case_id else ""
+        out.print(f"  [red]✗[/red] {prefix}{escape_markup(issue.message)}")
+
+    for issue in report.warnings:
+        prefix = f"[{escape_markup(issue.case_id)}] " if issue.case_id else ""
+        out.print(f"  [yellow]![/yellow] {prefix}{escape_markup(issue.message)}")
+
+
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp validate\n"
+        "  lcmp validate examples/quant-bench/eval.yaml\n"
+        "  lcmp validate eval.yaml --json"
+    )
+)
+def validate(
+    suite: Annotated[
+        Path,
+        typer.Argument(help="Path to eval.yaml suite file."),
+    ] = DEFAULT_SUITE_PATH,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print machine-readable JSON validation report."),
+    ] = False,
+) -> None:
+    """Statically validate an eval.yaml suite, schemas, and regexes offline."""
+    report = validate_suite_file(suite)
+    if json_output:
+        typer.echo(report.model_dump_json(indent=2))
+    else:
+        _render_validation_report(report, Console())
+    raise typer.Exit(EXIT_OK if report.valid else EXIT_ERROR)
+
+
+def _render_doctor_report(report: DoctorReport, out: Console) -> None:
+    out.print(
+        f"[bold]llmcmp {escape_markup(report.version)}[/bold]  "
+        f"[dim](Python {escape_markup(report.python_version)}, "
+        f"{escape_markup(report.platform)})[/dim]"
+    )
+
+    if report.credentials_exists:
+        if report.credentials_permissions_ok is False:
+            perm_note = f"[yellow]mode {report.credentials_mode} (expected 0o600)[/yellow]"
+        elif report.credentials_permissions_ok is True:
+            perm_note = f"[green]present ({report.credentials_mode})[/green]"
+        else:
+            perm_note = "[green]present[/green]"
+    else:
+        perm_note = "[dim]not found[/dim]"
+
+    out.print(
+        f"  Credentials: {escape_markup(report.credentials_path)} — {perm_note} | "
+        f"LLMCMP_API_KEY: {'[green]set[/green]' if report.api_key_env_set else '[dim]unset[/dim]'}"
+    )
+
+    table = Table(title="Local Inference Backends", show_header=True, header_style="bold")
+    table.add_column("Backend")
+    table.add_column("URL", style="dim")
+    table.add_column("Status")
+    table.add_column("Models")
+    table.add_column("Latency", justify="right", style="dim")
+
+    for ep in report.endpoints:
+        status_cell = "[green]✓ ready[/green]" if ep.reachable else f"[dim]{ep.status}[/dim]"
+        if ep.reachable and ep.models:
+            models_cell = ", ".join(ep.models)
+            if ep.model_count > len(ep.models):
+                models_cell += f" (+{ep.model_count - len(ep.models)} more)"
+        elif ep.reachable:
+            models_cell = "[dim]0 listed[/dim]"
+        else:
+            models_cell = "[dim]—[/dim]"
+        table.add_row(
+            ep.name,
+            ep.base_url,
+            status_cell,
+            escape_markup(models_cell),
+            f"{ep.latency_ms:.0f} ms",
+        )
+    out.print(table)
+
+    if report.suite_validation is not None:
+        sv = report.suite_validation
+        if sv.valid:
+            out.print(
+                f"  Suite: [green]✓[/green] {escape_markup(sv.suite_path)} ({sv.case_count} cases)"
+            )
+        else:
+            out.print(
+                f"  Suite: [red]✗[/red] {escape_markup(sv.suite_path)} ({len(sv.errors)} error(s))"
+            )
+
+    if report.cloud is not None:
+        if report.cloud.ok:
+            out.print(
+                f"  Cloud: [green]✓[/green] {escape_markup(report.cloud.email or '')} "
+                f"({report.cloud.org_count} org(s)) @ {escape_markup(report.cloud.api_url)}"
+            )
+        else:
+            out.print(
+                f"  Cloud: [red]✗[/red] {escape_markup(report.cloud.error or 'Auth check failed')}"
+            )
+
+    if report.next_step:
+        out.print(f"Next step: [bold cyan]{escape_markup(report.next_step)}[/bold cyan]")
+
+
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  lcmp doctor\n"
+        "  lcmp doctor --suite examples/quant-bench/eval.yaml\n"
+        "  lcmp doctor --cloud\n"
+        "  lcmp doctor --json"
+    )
+)
+def doctor(
+    cloud: Annotated[
+        bool,
+        typer.Option("--cloud", help="Also verify llmcmp Cloud credentials against /api/auth/me."),
+    ] = False,
+    suite: Annotated[
+        Path | None,
+        typer.Option("--suite", "-s", help="Optional eval.yaml path to validate."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print machine-readable JSON diagnostic report."),
+    ] = False,
+) -> None:
+    """Check local inference servers, credentials, and optional eval.yaml suite."""
+    report = asyncio.run(run_doctor(cloud=cloud, suite_path=suite))
+    if json_output:
+        typer.echo(report.model_dump_json(indent=2))
+    else:
+        _render_doctor_report(report, Console())
+
+    if cloud and (report.cloud is None or not report.cloud.ok):
+        raise typer.Exit(EXIT_FAILED)
+    raise typer.Exit(EXIT_OK)
+
+
 __all__ = [
     "EXIT_ERROR",
     "EXIT_FAILED",
@@ -944,7 +1150,9 @@ __all__ = [
     "app",
     "auth_app",
     "compare",
+    "doctor",
     "init",
     "render",
     "run",
+    "validate",
 ]
